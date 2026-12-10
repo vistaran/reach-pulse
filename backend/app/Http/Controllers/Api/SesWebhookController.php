@@ -19,6 +19,12 @@ class SesWebhookController extends Controller
     public function handle(Request $request, CampaignSendingService $sendingService): JsonResponse
     {
         $payload = $request->all();
+        if (empty($payload)) {
+            $decoded = json_decode($request->getContent(), true);
+            if (is_array($decoded)) {
+                $payload = $decoded;
+            }
+        }
 
         // Auto-confirm AWS SNS HTTPS subscription
         if (($payload['Type'] ?? '') === 'SubscriptionConfirmation' && !empty($payload['SubscribeURL'])) {
