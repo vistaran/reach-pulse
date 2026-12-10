@@ -1,0 +1,307 @@
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import api from '@/services/api';
+import { StatusBadge } from '@/components/ui/StatusBadge';
+import { toast } from 'sonner';
+import { Plus, Play, Pause, XCircle, Eye, X } from 'lucide-react';
+
+export const CampaignsPage: React.FC = () => {
+  const qc = useQueryClient();
+  const [showWizard, setShowWizard] = useState(false);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(null);
+  const [name, setName] = useState('');
+  const [senderId, setSenderId] = useState('');
+  const [templateId, setTemplateId] = useState('');
+  const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
+  const [subject, setSubject] = useState('');
+  const [htmlContent, setHtmlContent] = useState('<p>Hi {{first_name}},</p><p>We would love to connect with {{company}}.</p>');
+
+  const { data: campaigns } = useQuery({
+    queryKey: ['campaigns'],
+    queryFn: async () => (await api.get('/campaigns')).data,
+    refetchInterval: 5000,
+  });
+
+  const { data: senders } = useQuery({
+    queryKey: ['senders'],
+    queryFn: async () => (await api.get('/senders')).data.data,
+  });
+
+  const { data: groups } = useQuery({
+    queryKey: ['groups'],
+    queryFn: async () => (await api.get('/groups')).data.data,
+  });
+
+  const { data: templates } = useQuery({
+    queryKey: ['templates'],
+    queryFn: async () => (await api.get('/templates')).data.data,
+  });
+
+  const { data: campaignDetails } = useQuery({
+    queryKey: ['campaign-details', selectedCampaignId],
+    queryFn: async () => (await api.get(`/campaigns/${selectedCampaignId}/analytics`)).data,
+    enabled: !!selectedCampaignId,
+    refetchInterval: 3000,
+  });
+
+  const createMutation = useMutation({
+    mutationFn: (payload: any) => api.post('/campaigns', payload),
+    onSuccess: () => {
+      toast.success('Campaign created as draft');
+      setShowWizard(false);
+      setName('');
+      setSubject('');
+      setTemplateId('');
+      setSelectedGroupIds([]);
+      qc.invalidateQueries({ queryKey: ['campaigns'] });
+    },
+    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to create campaign'),
+  });
+
+  const launchMutation = useMutation({
+    mutationFn: (id: number) => api.post(`/campaigns/${id}/launch`),
+    onSuccess: () => {
+      toast.success('Campaign queued for sending');
+      qc.invalidateQueries({ queryKey: ['campaigns'] });
+    },
+    onError: (err: any) => toast.error(err.response?.data?.errors?.[0] || err.response?.data?.message || 'Launch failed'),
+  });
+
+  const pauseMutation = useMutation({
+    mutationFn: (id: number) => api.post(`/campaigns/${id}/pause`),
+    onSuccess: () => {
+      toast.success('Campaign paused');
+      qc.invalidateQueries({ queryKey: ['campaigns'] });
+    },
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (id: number) => api.post(`/campaigns/${id}/cancel`),
+    onSuccess: () => {
+      toast.success('Campaign cancelled');
+      qc.invalidateQueries({ queryKey: ['campaigns'] });
+    },
+  });
+
+  const handleTemplateChange = (id: string) => {
+    setTemplateId(id);
+    const tpl = templates?.find((t: any) => String(t.id) === id);
+    if (tpl) {
+      if (tpl.subject && !subject) setSubject(tpl.subject);
+      if (tpl.html_content) setHtmlContent(tpl.html_content);
+    }
+  };
+
+  const toggleGroup = (id: number) => {
+    setSelectedGroupIds((prev) =>
+      prev.includes(id) ? prev.filter((g) => g !== id) : [...prev, id]
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-slate-900">Campaigns</h1>
+          <p className="text-sm text-slate-500">Create, validate, schedule, and monitor bulk email campaigns</p>
+        </div>
+        <button
+          onClick={() => setShowWizard(!showWizard)}
+          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md"
+        >
+          <Plus className="w-4 h-4" />
+          New Campaign
+        </button>
+      </div>
+
+      {showWizard && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            createMutation.mutate({
+              name,
+              sender_identity_id: Number(senderId),
+              email_template_id: templateId ? Number(templateId) : null,
+              target_group_ids: selectedGroupIds,
+              subject,
+              html_content: htmlContent,
+              type: 'outreach',
+            });
+          }}
+          className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4"
+        >
+          <h2 className="text-base font-semibold text-slate-900">Create Campaign</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <input required placeholder="Campaign Name *" value={name} onChange={(e) => setName(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-md text-sm" />
+            <select required value={senderId} onChange={(e) => setSenderId(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-md text-sm">
+              <option value="">Select Sender Identity *</option>
+              {senders?.map((s: any) => (
+                <option key={s.id} value={s.id}>{s.display_name} &lt;{s.email}&gt;</option>
+              ))}
+            </select>
+            <select value={templateId} onChange={(e) => handleTemplateChange(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-md text-sm">
+              <option value="">Load from Template (optional)</option>
+              {templates?.map((t: any) => (
+                <option key={t.id} value={t.id}>{t.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1.5">
+              Target Contact Groups (leave all unchecked to send to all active contacts)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {groups?.map((g: any) => {
+                const active = selectedGroupIds.includes(g.id);
+                return (
+                  <button
+                    type="button"
+                    key={g.id}
+                    onClick={() => toggleGroup(g.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${
+                      active
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {g.name} ({g.contacts_count ?? 0})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <input required placeholder="Subject Line *" value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm" />
+          <textarea rows={5} value={htmlContent} onChange={(e) => setHtmlContent(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-mono" />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setShowWizard(false)} className="px-4 py-2 text-sm text-slate-600">Cancel</button>
+            <button type="submit" className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md">Save Draft</button>
+          </div>
+        </form>
+      )}
+
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="px-6 py-3 font-medium">Campaign</th>
+                <th className="px-6 py-3 font-medium">Sender</th>
+                <th className="px-6 py-3 font-medium">Sent</th>
+                <th className="px-6 py-3 font-medium">Delivered</th>
+                <th className="px-6 py-3 font-medium">Opens</th>
+                <th className="px-6 py-3 font-medium">Status</th>
+                <th className="px-6 py-3 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {campaigns?.data?.length > 0 ? (
+                campaigns.data.map((c: any) => (
+                  <tr key={c.id} className="hover:bg-slate-50">
+                    <td className="px-6 py-3 font-medium text-slate-900">{c.name}</td>
+                    <td className="px-6 py-3 text-slate-600">{c.sender_identity?.email}</td>
+                    <td className="px-6 py-3 text-slate-600">{c.sent_count}</td>
+                    <td className="px-6 py-3 text-slate-600">{c.delivered_count}</td>
+                    <td className="px-6 py-3 text-slate-600">{c.unique_open_count}</td>
+                    <td className="px-6 py-3"><StatusBadge status={c.status} /></td>
+                    <td className="px-6 py-3 text-right space-x-1">
+                      <button onClick={() => setSelectedCampaignId(c.id)} title="View details" className="p-1.5 text-slate-600 hover:bg-slate-100 rounded">
+                        <Eye className="w-4 h-4" />
+                      </button>
+                      {c.status === 'draft' && (
+                        <button onClick={() => launchMutation.mutate(c.id)} title="Launch" className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded">
+                          <Play className="w-4 h-4" />
+                        </button>
+                      )}
+                      {['queued', 'sending'].includes(c.status) && (
+                        <button onClick={() => pauseMutation.mutate(c.id)} title="Pause" className="p-1.5 text-amber-600 hover:bg-amber-50 rounded">
+                          <Pause className="w-4 h-4" />
+                        </button>
+                      )}
+                      {!['completed', 'cancelled'].includes(c.status) && (
+                        <button onClick={() => cancelMutation.mutate(c.id)} title="Cancel" className="p-1.5 text-red-600 hover:bg-red-50 rounded">
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr><td colSpan={7} className="px-6 py-8 text-center text-slate-400">No campaigns found.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {selectedCampaignId && campaignDetails && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-lg">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="font-semibold text-slate-900">{campaignDetails.campaign?.name}</h3>
+                <p className="text-xs text-slate-500">Subject: {campaignDetails.campaign?.subject}</p>
+              </div>
+              <button onClick={() => setSelectedCampaignId(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto space-y-5">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <span className="text-slate-500 block">Status</span>
+                  <div className="mt-1"><StatusBadge status={campaignDetails.campaign?.status} /></div>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <span className="text-slate-500 block">Recipients</span>
+                  <span className="text-base font-semibold text-slate-900">{campaignDetails.campaign?.total_recipients ?? 0}</span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <span className="text-slate-500 block">Sent / Delivered</span>
+                  <span className="text-base font-semibold text-slate-900">
+                    {campaignDetails.campaign?.sent_count ?? 0} / {campaignDetails.campaign?.delivered_count ?? 0}
+                  </span>
+                </div>
+                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                  <span className="text-slate-500 block">Template ID / Groups</span>
+                  <span className="text-sm font-medium text-slate-900">
+                    {campaignDetails.campaign?.email_template_id ? `#${campaignDetails.campaign.email_template_id}` : 'Custom'} /{' '}
+                    {campaignDetails.campaign?.target_group_ids?.length
+                      ? campaignDetails.campaign.target_group_ids.join(', ')
+                      : 'All'}
+                  </span>
+                </div>
+              </div>
+
+              <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="px-4 py-2.5 font-medium">Recipient</th>
+                      <th className="px-4 py-2.5 font-medium">Status</th>
+                      <th className="px-4 py-2.5 font-medium">Details / Error</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {campaignDetails.recipients?.data?.length > 0 ? (
+                      campaignDetails.recipients.data.map((r: any) => (
+                        <tr key={r.id}>
+                          <td className="px-4 py-2.5 font-medium text-slate-900">{r.email}</td>
+                          <td className="px-4 py-2.5"><StatusBadge status={r.status} /></td>
+                          <td className="px-4 py-2.5 text-slate-500">{r.bounce_reason || r.ses_message_id || '-'}</td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr><td colSpan={3} className="px-4 py-6 text-center text-slate-400">No recipients queued yet.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

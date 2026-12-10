@@ -1,0 +1,28 @@
+# Dependencies
+/frontend/node_modules
+/backend/vendor
+
+# Environment files
+.env
+/backend/.env
+/frontend/.env
+/frontend/.env.local
+
+# Build outputs
+/frontend/dist
+/backend/public/build
+/backend/public/hot
+/backend/storage/*.key
+
+# Logs & caches
+*.log
+/backend/storage/logs/*
+!/backend/storage/logs/.gitkeep
+/backend/bootstrap/cache/*
+!/backend/bootstrap/cache/.gitkeep
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

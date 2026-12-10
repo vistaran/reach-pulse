@@ -1,0 +1,220 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Campaign;
+use App\Models\CampaignEvent;
+use App\Models\CampaignRecipient;
+use App\Models\Contact;
+use App\Models\DeliverabilityAlert;
+use App\Models\Suppression;
+use App\Services\Campaign\CampaignSendingService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
+
+class SesWebhookController extends Controller
+{
+    public function handle(Request $request, CampaignSendingService $sendingService): JsonResponse
+    {
+        $payload = $request->all();
+
+        // Auto-confirm AWS SNS HTTPS subscription
+        if (($payload['Type'] ?? '') === 'SubscriptionConfirmation' && !empty($payload['SubscribeURL'])) {
+            Http::get($payload['SubscribeURL']);
+            return response()->json(['status' => 'subscription_confirmed']);
+        }
+
+        // Support SNS wrapping or direct SES event payloads
+        if (isset($payload['Type']) && $payload['Type'] === 'Notification' && isset($payload['Message'])) {
+            $decoded = json_decode($payload['Message'], true);
+            if (is_array($decoded)) {
+                $payload = $decoded;
+            }
+        }
+
+        $eventType = strtolower($payload['eventType'] ?? $payload['notificationType'] ?? '');
+        $messageId = $payload['mail']['messageId'] ?? null;
+
+        if (!$messageId || !$eventType) {
+            return response()->json(['status' => 'ignored']);
+        }
+
+        $recipient = CampaignRecipient::where('ses_message_id', $messageId)->first();
+        if (!$recipient) {
+            return response()->json(['status' => 'recipient_not_found']);
+        }
+
+        $campaign = $recipient->campaign;
+
+        match ($eventType) {
+            'delivery' => $this->handleDelivery($campaign, $recipient, $messageId),
+            'bounce' => $this->handleBounce($campaign, $recipient, $messageId, $payload['bounce'] ?? [], $sendingService),
+            'complaint' => $this->handleComplaint($campaign, $recipient, $messageId, $sendingService),
+            'reject' => $this->handleReject($campaign, $recipient, $messageId, $payload['reject'] ?? []),
+            'open' => $this->handleOpen($campaign, $recipient, $messageId, $request),
+            'click' => $this->handleClick($campaign, $recipient, $messageId, $payload['click']['link'] ?? null, $request),
+            default => null,
+        };
+
+        return response()->json(['status' => 'processed']);
+    }
+
+    protected function handleDelivery(Campaign $campaign, CampaignRecipient $recipient, string $messageId): void
+    {
+        if ($recipient->status === 'delivered') {
+            return;
+        }
+        $recipient->update(['status' => 'delivered', 'delivered_at' => now()]);
+        $campaign->increment('delivered_count');
+        CampaignEvent::create([
+            'campaign_id' => $campaign->id,
+            'campaign_recipient_id' => $recipient->id,
+            'ses_message_id' => $messageId,
+            'event_type' => 'delivery',
+            'occurred_at' => now(),
+        ]);
+    }
+
+    protected function handleBounce(
+        Campaign $campaign,
+        CampaignRecipient $recipient,
+        string $messageId,
+        array $bounce,
+        CampaignSendingService $sendingService
+    ): void {
+        $bounceType = $bounce['bounceType'] ?? 'Permanent';
+        $isHard = strtolower($bounceType) === 'permanent';
+
+        $recipient->update([
+            'status' => 'bounced',
+            'bounce_type' => $bounceType,
+            'bounce_reason' => $bounce['bouncedRecipients'][0]['diagnosticCode'] ?? 'Bounced',
+        ]);
+
+        $campaign->increment($isHard ? 'hard_bounce_count' : 'soft_bounce_count');
+
+        if ($isHard) {
+            Suppression::updateOrCreate(
+                ['email' => strtolower($recipient->email)],
+                [
+                    'reason' => 'hard_bounce',
+                    'bounce_type' => $bounceType,
+                    'source_campaign_id' => $campaign->id,
+                    'event_details' => $bounce['bouncedRecipients'][0]['diagnosticCode'] ?? 'Hard bounce from SES',
+                    'status' => 'active',
+                    'suppressed_at' => now(),
+                ]
+            );
+            Contact::where('email', $recipient->email)->update(['status' => 'bounced']);
+        }
+
+        CampaignEvent::create([
+            'campaign_id' => $campaign->id,
+            'campaign_recipient_id' => $recipient->id,
+            'ses_message_id' => $messageId,
+            'event_type' => 'bounce',
+            'occurred_at' => now(),
+        ]);
+
+        $sendingService->checkSafetyThresholds($campaign->fresh());
+    }
+
+    protected function handleComplaint(
+        Campaign $campaign,
+        CampaignRecipient $recipient,
+        string $messageId,
+        CampaignSendingService $sendingService
+    ): void {
+        $recipient->update(['status' => 'complained']);
+        $campaign->increment('complaint_count');
+
+        Suppression::updateOrCreate(
+            ['email' => strtolower($recipient->email)],
+            [
+                'reason' => 'complaint',
+                'source_campaign_id' => $campaign->id,
+                'event_details' => 'Spam complaint reported via SES',
+                'status' => 'active',
+                'suppressed_at' => now(),
+            ]
+        );
+        Contact::where('email', $recipient->email)->update(['status' => 'complained']);
+
+        DeliverabilityAlert::create([
+            'campaign_id' => $campaign->id,
+            'sender_identity_id' => $campaign->sender_identity_id,
+            'severity' => 'warning',
+            'type' => 'complaint_received',
+            'title' => "Spam complaint on '{$campaign->name}'",
+            'message' => "Recipient {$recipient->email} filed a complaint.",
+        ]);
+
+        CampaignEvent::create([
+            'campaign_id' => $campaign->id,
+            'campaign_recipient_id' => $recipient->id,
+            'ses_message_id' => $messageId,
+            'event_type' => 'complaint',
+            'occurred_at' => now(),
+        ]);
+
+        $sendingService->checkSafetyThresholds($campaign->fresh());
+    }
+
+    protected function handleReject(Campaign $campaign, CampaignRecipient $recipient, string $messageId, array $reject): void
+    {
+        $recipient->update([
+            'status' => 'rejected',
+            'bounce_reason' => $reject['reason'] ?? 'Rejected by SES',
+        ]);
+        $campaign->increment('reject_count');
+
+        CampaignEvent::create([
+            'campaign_id' => $campaign->id,
+            'campaign_recipient_id' => $recipient->id,
+            'ses_message_id' => $messageId,
+            'event_type' => 'reject',
+            'occurred_at' => now(),
+        ]);
+    }
+
+    protected function handleOpen(Campaign $campaign, CampaignRecipient $recipient, string $messageId, Request $request): void
+    {
+        $campaign->increment('open_count');
+        $recipient->increment('open_count');
+        if (is_null($recipient->opened_at)) {
+            $recipient->update(['opened_at' => now()]);
+            $campaign->increment('unique_open_count');
+        }
+        CampaignEvent::create([
+            'campaign_id' => $campaign->id,
+            'campaign_recipient_id' => $recipient->id,
+            'ses_message_id' => $messageId,
+            'event_type' => 'open',
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+            'occurred_at' => now(),
+        ]);
+    }
+
+    protected function handleClick(Campaign $campaign, CampaignRecipient $recipient, string $messageId, ?string $url, Request $request): void
+    {
+        $campaign->increment('click_count');
+        $recipient->increment('click_count');
+        if (is_null($recipient->clicked_at)) {
+            $recipient->update(['clicked_at' => now()]);
+            $campaign->increment('unique_click_count');
+        }
+        CampaignEvent::create([
+            'campaign_id' => $campaign->id,
+            'campaign_recipient_id' => $recipient->id,
+            'ses_message_id' => $messageId,
+            'event_type' => 'click',
+            'url' => $url,
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+            'occurred_at' => now(),
+        ]);
+    }
+}

@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\Contact;
+use App\Models\Suppression;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class ContactController extends Controller
+{
+    public function index(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $query = Contact::with('groups:id,name');
+
+        if ($user->isEmployee()) {
+            $query->where('owner_id', $user->id);
+        }
+
+        if ($search = $request->query('search')) {
+            $query->where(function ($q) use ($search) {
+                $q->where('email', 'like', "%{$search}%")
+                    ->orWhere('first_name', 'like', "%{$search}%")
+                    ->orWhere('last_name', 'like', "%{$search}%")
+                    ->orWhere('company', 'like', "%{$search}%");
+            });
+        }
+
+        if ($status = $request->query('status')) {
+            $query->where('status', $status);
+        }
+
+        return response()->json($query->latest()->paginate(25));
+    }
+
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'first_name' => ['nullable', 'string', 'max:255'],
+            'last_name' => ['nullable', 'string', 'max:255'],
+            'email' => ['required', 'email', Rule::unique('contacts', 'email')->whereNull('deleted_at')],
+            'company' => ['nullable', 'string', 'max:255'],
+            'job_title' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'website' => ['nullable', 'string', 'max:255'],
+            'country' => ['nullable', 'string', 'max:100'],
+            'city' => ['nullable', 'string', 'max:100'],
+            'group_ids' => ['array'],
+            'group_ids.*' => ['exists:contact_groups,id'],
+        ]);
+
+        $email = strtolower(trim($validated['email']));
+        $isSuppressed = Suppression::isSuppressed($email);
+
+        $attributes = [
+            ...$validated,
+            'email' => $email,
+            'owner_id' => $request->user()->id,
+            'status' => $isSuppressed ? 'unsubscribed' : 'active',
+            'consent_status' => $isSuppressed ? 'opted_out' : 'opted_in',
+            'consent_source' => 'manual_entry',
+            'consent_timestamp' => now(),
+        ];
+
+        $trashed = Contact::onlyTrashed()->where('email', $email)->first();
+        if ($trashed) {
+            $trashed->restore();
+            $trashed->update($attributes);
+            $contact = $trashed;
+        } else {
+            $contact = Contact::create($attributes);
+        }
+
+        if (!empty($validated['group_ids'])) {
+            $contact->groups()->sync($validated['group_ids']);
+        }
+
+        return response()->json(['data' => $contact->load('groups:id,name')], 201);
+    }
+
+    public function importCsv(Request $request): JsonResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:csv,txt', 'max:10240'],
+            'group_id' => ['nullable', 'exists:contact_groups,id'],
+        ]);
+
+        $handle = fopen($request->file('file')->getRealPath(), 'r');
+        $headers = fgetcsv($handle);
+        if (!$headers) {
+            return response()->json(['message' => 'Empty or invalid CSV file.'], 422);
+        }
+
+        $headers = array_map(fn ($h) => strtolower(trim($h)), $headers);
+        $report = [
+            'total_rows' => 0,
+            'imported' => 0,
+            'duplicates' => 0,
+            'invalid_emails' => 0,
+            'suppressed' => 0,
+        ];
+
+        $ownerId = $request->user()->id;
+        $groupId = $request->input('group_id');
+
+        while (($row = fgetcsv($handle)) !== false) {
+            $report['total_rows']++;
+            $data = array_combine($headers, array_pad($row, count($headers), null));
+            $email = strtolower(trim($data['email'] ?? ''));
+
+            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $report['invalid_emails']++;
+                continue;
+            }
+
+            if (Suppression::isSuppressed($email)) {
+                $report['suppressed']++;
+                continue;
+            }
+
+            if (Contact::where('email', $email)->exists()) {
+                $report['duplicates']++;
+                continue;
+            }
+
+            $contact = Contact::create([
+                'owner_id' => $ownerId,
+                'email' => $email,
+                'first_name' => $data['first_name'] ?? null,
+                'last_name' => $data['last_name'] ?? null,
+                'company' => $data['company'] ?? null,
+                'job_title' => $data['job_title'] ?? null,
+                'country' => $data['country'] ?? null,
+                'city' => $data['city'] ?? null,
+                'status' => 'active',
+                'consent_status' => 'opted_in',
+                'consent_source' => 'csv_import',
+                'consent_timestamp' => now(),
+            ]);
+
+            if ($groupId) {
+                $contact->groups()->syncWithoutDetaching([$groupId]);
+            }
+
+            $report['imported']++;
+        }
+
+        fclose($handle);
+
+        return response()->json(['report' => $report]);
+    }
+
+    public function destroy(Contact $contact): JsonResponse
+    {
+        $contact->delete();
+        return response()->json(['message' => 'Contact deleted.']);
+    }
+}
