@@ -25,4 +25,20 @@ class TemplateRenderServiceTest extends TestCase
         $this->assertStringContainsString('https://example.com/unsub/abc', $rendered);
         $this->assertStringContainsString('Unsubscribe', $rendered);
     }
+
+    public function test_html_render_escapes_merge_fields_and_keeps_unsubscribe_token(): void
+    {
+        $service = new TemplateRenderService();
+        $contact = new Contact([
+            'first_name' => '<script>alert(1)</script>',
+            'email' => 'rohit@example.com',
+        ]);
+
+        $html = '<p>Hi {{first_name}}</p><a href="{{unsubscribe_url}}">Unsubscribe</a>';
+        $rendered = $service->render($html, $contact, 'https://example.com/unsub/abc');
+
+        $this->assertStringNotContainsString('<script>', $rendered);
+        $this->assertStringContainsString('https://example.com/unsub/abc', $rendered);
+        $this->assertStringNotContainsString('Vistaran Technologies', $rendered);
+    }
 }

@@ -67,5 +67,102 @@ class CampaignAndSuppressionTest extends TestCase
             'campaign_id' => $campaign->id,
             'email' => 'bob@example.com',
         ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->getJson('/api/campaigns')
+            ->assertOk()
+            ->assertJsonPath('summary.sent', 1)
+            ->assertJsonPath('summary.delivery_rate', 0);
+
+        $this->actingAs($employee, 'sanctum')
+            ->getJson("/api/campaigns/{$campaign->id}/analytics")
+            ->assertOk()
+            ->assertJsonPath('summary.sent', 1)
+            ->assertJsonPath('summary.unique_opens', 0)
+            ->assertJsonStructure([
+                'summary' => ['open_rate', 'click_rate', 'bounce_rate', 'unsubscribe_rate'],
+            ]);
+    }
+
+    public function test_employee_cannot_launch_or_read_another_users_campaign(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $other = User::where('email', 'sales.rep@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'sales@vistaran.com')->first();
+
+        Contact::create([
+            'owner_id' => $other->id,
+            'email' => 'charlie@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $other->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Other Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'draft',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->getJson("/api/campaigns/{$campaign->id}")
+            ->assertForbidden();
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/launch")
+            ->assertForbidden();
+
+        $manager = User::where('email', 'manager@vistaran.com')->first();
+        $this->actingAs($manager, 'sanctum')
+            ->getJson("/api/campaigns/{$campaign->id}")
+            ->assertOk();
+    }
+
+    public function test_launch_does_not_include_contacts_owned_by_someone_else(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $other = User::where('email', 'sales.rep@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'mine@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        Contact::create([
+            'owner_id' => $other->id,
+            'email' => 'theirs@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Scoped Outreach',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'draft',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/launch")
+            ->assertOk();
+
+        $this->assertDatabaseHas('campaign_recipients', [
+            'campaign_id' => $campaign->id,
+            'email' => 'mine@example.com',
+        ]);
+        $this->assertDatabaseMissing('campaign_recipients', [
+            'campaign_id' => $campaign->id,
+            'email' => 'theirs@example.com',
+        ]);
     }
 }

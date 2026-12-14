@@ -5,9 +5,14 @@ namespace App\Jobs;
 use App\Models\Campaign;
 use App\Models\CampaignEvent;
 use App\Models\CampaignRecipient;
+use App\Models\Contact;
+use App\Models\SenderIdentity;
 use App\Models\Suppression;
 use App\Services\Ses\SesService;
+use App\Services\TemplateRenderService;
+use App\Services\Tracking\ClickTracker;
 use Illuminate\Bus\Queueable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -25,7 +30,7 @@ class SendCampaignEmailJob implements ShouldQueue
         public int $recipientId
     ) {}
 
-    public function handle(SesService $sesService): void
+    public function handle(SesService $sesService, TemplateRenderService $renderer, ClickTracker $clicks): void
     {
         $campaign = Campaign::with(['senderIdentity.awsSesAccount'])->find($this->campaignId);
         $recipient = CampaignRecipient::with('contact')->find($this->recipientId);
@@ -52,58 +57,38 @@ class SendCampaignEmailJob implements ShouldQueue
         }
 
         $sender = $campaign->senderIdentity;
+        if (!$sender || !$sender->awsSesAccount) {
+            return;
+        }
         $sesAccount = $sender->awsSesAccount;
-        $contact = $recipient->contact;
+        $contact = $recipient->contact ?? new Contact(['email' => $recipient->email]);
 
-        $appUrl = rtrim(config('app.url'), '/');
+        $appUrl = rtrim((string) config('app.url'), '/');
         $unsubscribeUrl = "{$appUrl}/api/public/unsubscribe/{$recipient->tracking_token}";
         $openPixelUrl = "{$appUrl}/api/public/track/open/{$recipient->tracking_token}";
 
-        $variables = [
-            'first_name' => $contact?->first_name ?? '',
-            'last_name' => $contact?->last_name ?? '',
-            'email' => $recipient->email,
-            'company' => $contact?->company ?? '',
-            'job_title' => $contact?->job_title ?? '',
-            'website' => $contact?->website ?? '',
-            'unsubscribe_url' => $unsubscribeUrl,
-        ];
-
-        if (is_array($contact?->custom_fields)) {
-            foreach ($contact->custom_fields as $key => $value) {
-                if (is_scalar($value)) {
-                    $variables[$key] = (string) $value;
-                }
-            }
-        }
-
-        $renderVars = function (string $content) use ($variables): string {
-            return preg_replace_callback(
-                '/\{\{\s*([a-zA-Z0-9_]+)\s*(?:\|\s*default:\s*["\']([^"\']*)["\'])?\s*\}\}/',
-                function ($matches) use ($variables) {
-                    $key = $matches[1];
-                    $fallback = $matches[2] ?? '';
-                    $val = $variables[$key] ?? '';
-                    return $val !== '' ? $val : $fallback;
-                },
-                $content
-            );
-        };
-
-        $subject = $renderVars($campaign->subject);
-        $html = $renderVars($campaign->html_content);
-        $text = $renderVars($campaign->plain_text_content ?? strip_tags($html));
-
-        if (!str_contains($html, $unsubscribeUrl)) {
-            $companyName = config('ses.company_name', 'Vistaran Technologies');
-            $companyAddress = config('ses.company_address', '');
-            $html .= "<div style=\"margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;text-align:center;\">"
-                . "<p>{$companyName} &bull; {$companyAddress}</p>"
-                . "<p><a href=\"{$unsubscribeUrl}\" style=\"color:#4b5563;text-decoration:underline;\">Unsubscribe</a></p>"
-                . "</div>";
-        }
-
+        $subject = $renderer->render($campaign->subject, $contact, $unsubscribeUrl, false);
+        $html = $renderer->render($campaign->html_content, $contact, $unsubscribeUrl, true);
+        $html = $clicks->wrapHtmlLinks($html, $recipient->tracking_token);
         $html .= "<img src=\"{$openPixelUrl}\" width=\"1\" height=\"1\" alt=\"\" style=\"display:none;\" />";
+        if ($campaign->plain_text_content) {
+            $text = $renderer->render($campaign->plain_text_content, $contact, $unsubscribeUrl, false);
+        } else {
+            $textHtml = $renderer->render($campaign->html_content, $contact, $unsubscribeUrl, false);
+            $text = trim(html_entity_decode(strip_tags($textHtml)));
+        }
+
+        if (!$this->reserveDailySendSlot($sender)) {
+            Campaign::query()
+                ->whereKey($campaign->id)
+                ->whereIn('status', ['queued', 'sending'])
+                ->update([
+                    'status' => 'paused',
+                    'pause_reason' => 'Paused: sender daily limit reached. Launch again after the daily reset.',
+                ]);
+
+            return;
+        }
 
         $campaign->increment('attempted_count');
 
@@ -128,7 +113,6 @@ class SendCampaignEmailJob implements ShouldQueue
             ]);
 
             $campaign->increment('sent_count');
-            $sender->increment('daily_sent');
 
             CampaignEvent::create([
                 'campaign_id' => $campaign->id,
@@ -138,6 +122,8 @@ class SendCampaignEmailJob implements ShouldQueue
                 'occurred_at' => now(),
             ]);
         } else {
+            $this->releaseDailySendSlot($sender);
+
             if (!empty($result['is_transient']) && $this->attempts() < $this->tries) {
                 $this->release($this->backoff[$this->attempts() - 1] ?? 60);
                 return;
@@ -149,16 +135,58 @@ class SendCampaignEmailJob implements ShouldQueue
             ]);
         }
 
-        // Mark campaign completed if no queued recipients remain
-        $remaining = CampaignRecipient::where('campaign_id', $campaign->id)
-            ->where('status', 'queued')
-            ->exists();
+        DB::transaction(function () use ($campaign) {
+            $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
+            if (!$locked || $locked->status !== 'sending') {
+                return;
+            }
 
-        if (!$remaining && $campaign->fresh()->status === 'sending') {
-            $campaign->update([
-                'status' => 'completed',
-                'completed_at' => now(),
-            ]);
-        }
+            $remaining = CampaignRecipient::where('campaign_id', $locked->id)
+                ->where('status', 'queued')
+                ->exists();
+
+            if (!$remaining) {
+                $locked->update([
+                    'status' => 'completed',
+                    'completed_at' => now(),
+                ]);
+            }
+        });
+    }
+
+    private function reserveDailySendSlot(SenderIdentity $sender): bool
+    {
+        return DB::transaction(function () use ($sender) {
+            $locked = SenderIdentity::query()->whereKey($sender->id)->lockForUpdate()->first();
+            if (!$locked) {
+                return false;
+            }
+
+            $today = now()->toDateString();
+            $resetDate = $locked->daily_sent_reset_date?->toDateString();
+            if ($resetDate !== $today) {
+                $locked->daily_sent = 0;
+                $locked->daily_sent_reset_date = $today;
+            }
+
+            if ($locked->daily_sent >= $locked->daily_limit) {
+                $locked->save();
+
+                return false;
+            }
+
+            $locked->daily_sent++;
+            $locked->save();
+
+            return true;
+        });
+    }
+
+    private function releaseDailySendSlot(SenderIdentity $sender): void
+    {
+        SenderIdentity::query()
+            ->whereKey($sender->id)
+            ->where('daily_sent', '>', 0)
+            ->decrement('daily_sent');
     }
 }

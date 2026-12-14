@@ -6,7 +6,12 @@ use App\Models\Contact;
 
 class TemplateRenderService
 {
-    public function render(string $content, Contact $contact, ?string $unsubscribeUrl = null): string
+    /**
+     * Replace {{field}} and {{field | default: "fallback"}} tokens.
+     * HTML mode escapes merge fields. The unsubscribe URL is inserted unescaped
+     * only as a URL this app generated.
+     */
+    public function render(string $content, Contact $contact, ?string $unsubscribeUrl = null, bool $escapeHtml = true): string
     {
         $variables = [
             'first_name' => $contact->first_name ?? '',
@@ -17,29 +22,45 @@ class TemplateRenderService
             'website' => $contact->website ?? '',
         ];
 
-        // Support {{variable | default: "fallback"}}
+        if (is_array($contact->custom_fields)) {
+            foreach ($contact->custom_fields as $key => $value) {
+                if (!is_string($key) || isset($variables[$key]) || !is_scalar($value)) {
+                    continue;
+                }
+                $variables[$key] = (string) $value;
+            }
+        }
+
         $rendered = preg_replace_callback(
             '/\{\{\s*([a-zA-Z0-9_]+)\s*(?:\|\s*default:\s*["\']([^"\']*)["\'])?\s*\}\}/',
-            function ($matches) use ($variables) {
+            function ($matches) use ($variables, $escapeHtml, $unsubscribeUrl) {
                 $key = $matches[1];
+                if ($key === 'unsubscribe_url') {
+                    return $unsubscribeUrl ?? '';
+                }
+
                 $fallback = $matches[2] ?? '';
                 $val = $variables[$key] ?? '';
-                return $val !== '' ? e($val) : e($fallback);
+                $chosen = $val !== '' ? $val : $fallback;
+
+                return $escapeHtml ? e($chosen) : $chosen;
             },
             $content
         );
 
-        if ($unsubscribeUrl) {
-            if (str_contains($rendered, '{{unsubscribe_url}}')) {
-                $rendered = str_replace('{{unsubscribe_url}}', $unsubscribeUrl, $rendered);
-            } else {
-                $companyName = config('app.company_name', env('COMPANY_NAME', 'Vistaran Technologies'));
-                $companyAddress = config('app.company_address', env('COMPANY_ADDRESS', '123 Business Park'));
-                $footer = '<div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;text-align:center;">'
+        $rendered ??= $content;
+
+        if ($unsubscribeUrl && !str_contains($content, 'unsubscribe_url')) {
+            $companyName = (string) config('ses.company_name', 'Vistaran Technologies');
+            $companyAddress = (string) config('ses.company_address', '');
+
+            if ($escapeHtml) {
+                $rendered .= '<div style="margin-top:32px;padding-top:16px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280;text-align:center;">'
                     . '<p>' . e($companyName) . ' &bull; ' . e($companyAddress) . '</p>'
-                    . '<p><a href="' . e($unsubscribeUrl) . '" style="color:#4f46e5;text-decoration:underline;">Unsubscribe</a></p>'
+                    . '<p><a href="' . e($unsubscribeUrl) . '" style="color:#4b5563;text-decoration:underline;">Unsubscribe</a></p>'
                     . '</div>';
-                $rendered .= $footer;
+            } else {
+                $rendered .= "\n\n{$companyName}\n{$companyAddress}\nUnsubscribe: {$unsubscribeUrl}";
             }
         }
 

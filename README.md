@@ -10,7 +10,7 @@ This project is designed to run natively on **Windows** (PHP, Composer, MySQL, N
 
 ### Architecture on Windows + WSL2
 - **Frontend (React + Vite)**: Windows PowerShell (`npm run dev` on `http://localhost:5173`)
-- **Backend API (Laravel 11)**: Windows PowerShell (`php artisan serve` on `http://127.0.0.1:8000`)
+- **Backend API (Laravel 12)**: Windows PowerShell (`php artisan serve` on `http://127.0.0.1:8000`)
 - **Database (MySQL)**: Locally installed Windows MySQL (WAMP / MySQL Server on `127.0.0.1:3306`)
 - **Redis**: WSL2 Ubuntu (`redis-server` listening on `127.0.0.1:6379`)
 - **Queue Worker / Horizon**:

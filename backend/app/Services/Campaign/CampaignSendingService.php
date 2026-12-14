@@ -6,6 +6,8 @@ use App\Jobs\SendCampaignEmailJob;
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
+use App\Models\ContactGroup;
+use App\Models\ContactSegment;
 use App\Models\DeliverabilityAlert;
 use App\Models\Suppression;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +61,13 @@ class CampaignSendingService
      */
     public function resolveEligibleContactsQuery(Campaign $campaign)
     {
+        $campaign->loadMissing('user.role');
+        if (!$campaign->user) {
+            return Contact::query()->whereRaw('0 = 1');
+        }
+
+        $ownerIds = $campaign->user->accessibleOwnerIds();
+
         $query = Contact::query()
             ->where('status', 'active')
             ->where('consent_status', 'opted_in')
@@ -66,12 +75,22 @@ class CampaignSendingService
                 $sub->select('email')->from('suppressions')->where('status', 'active');
             });
 
-        $groupIds = $campaign->target_group_ids ?? [];
-        if (!empty($groupIds)) {
-            $query->whereHas('groups', function ($q) use ($groupIds) {
-                $q->whereIn('contact_groups.id', $groupIds);
-            });
+        if ($ownerIds !== null) {
+            $query->whereIn('owner_id', $ownerIds);
         }
+
+        $groupIds = $this->accessibleGroupIds($campaign->target_group_ids ?? [], $ownerIds);
+        if (!empty($campaign->target_group_ids)) {
+            if ($groupIds === []) {
+                $query->whereRaw('0 = 1');
+            } else {
+                $query->whereHas('groups', function ($q) use ($groupIds) {
+                    $q->whereIn('contact_groups.id', $groupIds);
+                });
+            }
+        }
+
+        $this->applySegmentFilters($query, $campaign->target_segment_ids ?? [], $ownerIds);
 
         $excludeGroupIds = $campaign->exclude_group_ids ?? [];
         if (!empty($excludeGroupIds)) {
@@ -88,11 +107,17 @@ class CampaignSendingService
      */
     public function launch(Campaign $campaign): void
     {
-        if (in_array($campaign->status, ['queued', 'sending', 'completed'], true)) {
-            return; // Idempotency guard
-        }
+        $shouldDispatch = false;
 
-        DB::transaction(function () use ($campaign) {
+        DB::transaction(function () use ($campaign, &$shouldDispatch) {
+            $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
+            if (!$locked || in_array($locked->status, ['queued', 'sending', 'completed'], true)) {
+                return;
+            }
+
+            $campaign->setRawAttributes($locked->getAttributes(), true);
+            $campaign->syncOriginal();
+
             $contacts = $this->resolveEligibleContactsQuery($campaign)->get();
 
             $recipientsData = [];
@@ -115,19 +140,127 @@ class CampaignSendingService
 
             $campaign->update([
                 'status' => 'queued',
-                'total_recipients' => count($recipientsData),
-                'started_at' => $now,
+                'total_recipients' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
+                'started_at' => $campaign->started_at ?? $now,
             ]);
+
+            $shouldDispatch = true;
         });
 
-        // Dispatch jobs in chunks
+        if (!$shouldDispatch) {
+            return;
+        }
+
+        $rate = max(1, (int) $campaign->send_rate_per_second);
+        $batchSize = max(1, (int) ($campaign->batch_size ?: 50));
+        $index = 0;
+
         CampaignRecipient::where('campaign_id', $campaign->id)
             ->where('status', 'queued')
-            ->chunkById(100, function ($recipients) use ($campaign) {
+            ->chunkById($batchSize, function ($recipients) use ($campaign, $rate, &$index) {
                 foreach ($recipients as $recipient) {
-                    SendCampaignEmailJob::dispatch($campaign->id, $recipient->id);
+                    $delaySeconds = intdiv($index, $rate);
+                    SendCampaignEmailJob::dispatch($campaign->id, $recipient->id)
+                        ->delay(now()->addSeconds($delaySeconds));
+                    $index++;
                 }
             });
+    }
+
+    /**
+     * @param  array<int>|null  $ownerIds
+     * @param  array<int>  $groupIds
+     * @return array<int>
+     */
+    private function accessibleGroupIds(array $groupIds, ?array $ownerIds): array
+    {
+        if ($groupIds === []) {
+            return [];
+        }
+
+        $query = ContactGroup::query()->whereIn('id', $groupIds);
+        if ($ownerIds !== null) {
+            $query->whereIn('owner_id', $ownerIds);
+        }
+
+        return $query->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /**
+     * A contact must match at least one selected segment.
+     *
+     * @param  array<int>|null  $ownerIds
+     * @param  array<int>  $segmentIds
+     */
+    private function applySegmentFilters($query, array $segmentIds, ?array $ownerIds): void
+    {
+        if ($segmentIds === []) {
+            return;
+        }
+
+        $segments = ContactSegment::query()->whereIn('id', $segmentIds);
+        if ($ownerIds !== null) {
+            $segments->whereIn('owner_id', $ownerIds);
+        }
+        $segments = $segments->get();
+
+        if ($segments->isEmpty()) {
+            $query->whereRaw('0 = 1');
+
+            return;
+        }
+
+        $query->where(function ($outer) use ($segments) {
+            foreach ($segments as $segment) {
+                $outer->orWhere(function ($segmentQuery) use ($segment) {
+                    $this->applySegmentRules(
+                        $segmentQuery,
+                        is_array($segment->rules) ? $segment->rules : [],
+                        $segment->match_type ?? 'all'
+                    );
+                });
+            }
+        });
+    }
+
+    private function applySegmentRules($query, array $rules, string $matchType): void
+    {
+        $allowed = [
+            'first_name', 'last_name', 'email', 'company', 'job_title',
+            'phone', 'country', 'city', 'status', 'consent_status',
+        ];
+        $boolean = $matchType === 'any' ? 'or' : 'and';
+        $applied = false;
+
+        $query->where(function ($inner) use ($rules, $allowed, $boolean, &$applied) {
+            foreach ($rules as $rule) {
+                if (!is_array($rule)) {
+                    continue;
+                }
+                $field = (string) ($rule['field'] ?? '');
+                $operator = (string) ($rule['operator'] ?? '=');
+                $value = (string) ($rule['value'] ?? '');
+                if (!in_array($field, $allowed, true)) {
+                    continue;
+                }
+
+                $applied = true;
+                $method = $boolean === 'or' ? 'orWhere' : 'where';
+                if ($operator === '!=') {
+                    $inner->{$method}($field, '!=', $value);
+                } elseif ($operator === 'like') {
+                    $inner->{$method}($field, 'like', '%' . $value . '%');
+                } elseif ($operator === 'not_like') {
+                    $inner->{$method}($field, 'not like', '%' . $value . '%');
+                } else {
+                    $inner->{$method}($field, '=', $value);
+                }
+            }
+
+            if (!$applied) {
+                $inner->whereRaw('0 = 1');
+            }
+        });
     }
 
     /**
@@ -135,35 +268,44 @@ class CampaignSendingService
      */
     public function checkSafetyThresholds(Campaign $campaign): void
     {
-        $sent = max(1, $campaign->sent_count);
-        if ($sent < 20) {
-            return; // Avoid false positives on very small sample sizes
-        }
+        DB::transaction(function () use ($campaign) {
+            $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
+            if (!$locked || in_array($locked->status, ['paused', 'cancelled', 'completed', 'failed'], true)) {
+                return;
+            }
 
-        $bounceRate = ($campaign->hard_bounce_count / $sent) * 100;
-        $complaintRate = ($campaign->complaint_count / $sent) * 100;
+            $sent = max(1, (int) $locked->sent_count);
+            if ($sent < 20) {
+                return;
+            }
 
-        $bounceCritical = config('ses.safety_thresholds.bounce_critical_pct', 5.0);
-        $complaintCritical = config('ses.safety_thresholds.complaint_critical_pct', 0.1);
+            $bounceRate = ($locked->hard_bounce_count / $sent) * 100;
+            $complaintRate = ($locked->complaint_count / $sent) * 100;
 
-        if ($bounceRate >= $bounceCritical || $complaintRate >= $complaintCritical) {
+            $bounceCritical = (float) config('ses.safety_thresholds.bounce_critical_pct', 5.0);
+            $complaintCritical = (float) config('ses.safety_thresholds.complaint_critical_pct', 0.1);
+
+            if ($bounceRate < $bounceCritical && $complaintRate < $complaintCritical) {
+                return;
+            }
+
             $reason = $bounceRate >= $bounceCritical
                 ? sprintf('Auto-paused: Hard bounce rate %.2f%% exceeded critical threshold (%.2f%%).', $bounceRate, $bounceCritical)
                 : sprintf('Auto-paused: Complaint rate %.2f%% exceeded critical threshold (%.2f%%).', $complaintRate, $complaintCritical);
 
-            $campaign->update([
+            $locked->update([
                 'status' => 'paused',
                 'pause_reason' => $reason,
             ]);
 
             DeliverabilityAlert::create([
-                'campaign_id' => $campaign->id,
-                'sender_identity_id' => $campaign->sender_identity_id,
+                'campaign_id' => $locked->id,
+                'sender_identity_id' => $locked->sender_identity_id,
                 'severity' => 'critical',
                 'type' => $bounceRate >= $bounceCritical ? 'high_bounce_rate' : 'high_complaint_rate',
-                'title' => "Campaign '{$campaign->name}' auto-paused",
+                'title' => "Campaign '{$locked->name}' auto-paused",
                 'message' => $reason,
             ]);
-        }
+        });
     }
 }

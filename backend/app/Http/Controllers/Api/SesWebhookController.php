@@ -10,33 +10,51 @@ use App\Models\Contact;
 use App\Models\DeliverabilityAlert;
 use App\Models\Suppression;
 use App\Services\Campaign\CampaignSendingService;
+use App\Services\Ses\SnsMessageGuard;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Http;
 
 class SesWebhookController extends Controller
 {
-    public function handle(Request $request, CampaignSendingService $sendingService): JsonResponse
+    public function handle(Request $request, CampaignSendingService $sendingService, SnsMessageGuard $snsGuard): JsonResponse
     {
-        $payload = $request->all();
-        if (empty($payload)) {
-            $decoded = json_decode($request->getContent(), true);
-            if (is_array($decoded)) {
-                $payload = $decoded;
+        if (!app()->runningUnitTests()) {
+            try {
+                $sns = $snsGuard->parseAndValidate($request->getContent());
+            } catch (AuthorizationException) {
+                return response()->json(['message' => 'Invalid SNS message.'], 403);
             }
-        }
 
-        // Auto-confirm AWS SNS HTTPS subscription
-        if (($payload['Type'] ?? '') === 'SubscriptionConfirmation' && !empty($payload['SubscribeURL'])) {
-            Http::get($payload['SubscribeURL']);
-            return response()->json(['status' => 'subscription_confirmed']);
-        }
+            if (($sns['Type'] ?? '') === 'SubscriptionConfirmation' && !empty($sns['SubscribeURL'])) {
+                try {
+                    $snsGuard->confirmSubscription((string) $sns['SubscribeURL']);
+                } catch (AuthorizationException) {
+                    return response()->json(['message' => 'Subscription confirmation rejected.'], 403);
+                }
 
-        // Support SNS wrapping or direct SES event payloads
-        if (isset($payload['Type']) && $payload['Type'] === 'Notification' && isset($payload['Message'])) {
-            $decoded = json_decode($payload['Message'], true);
-            if (is_array($decoded)) {
-                $payload = $decoded;
+                return response()->json(['status' => 'subscription_confirmed']);
+            }
+
+            $payload = [];
+            if (($sns['Type'] ?? '') === 'Notification' && isset($sns['Message'])) {
+                $decoded = json_decode((string) $sns['Message'], true);
+                $payload = is_array($decoded) ? $decoded : [];
+            }
+        } else {
+            $payload = $request->all();
+            if ($payload === []) {
+                $decoded = json_decode($request->getContent(), true);
+                if (is_array($decoded)) {
+                    $payload = $decoded;
+                }
+            }
+
+            if (isset($payload['Type']) && $payload['Type'] === 'Notification' && isset($payload['Message'])) {
+                $decoded = json_decode($payload['Message'], true);
+                if (is_array($decoded)) {
+                    $payload = $decoded;
+                }
             }
         }
 
@@ -90,6 +108,10 @@ class SesWebhookController extends Controller
         array $bounce,
         CampaignSendingService $sendingService
     ): void {
+        if ($recipient->status === 'bounced') {
+            return;
+        }
+
         $bounceType = $bounce['bounceType'] ?? 'Permanent';
         $isHard = strtolower($bounceType) === 'permanent';
 
@@ -133,6 +155,10 @@ class SesWebhookController extends Controller
         string $messageId,
         CampaignSendingService $sendingService
     ): void {
+        if ($recipient->status === 'complained') {
+            return;
+        }
+
         $recipient->update(['status' => 'complained']);
         $campaign->increment('complaint_count');
 

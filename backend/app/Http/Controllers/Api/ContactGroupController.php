@@ -14,9 +14,9 @@ class ContactGroupController extends Controller
     {
         $user = $request->user();
         $query = ContactGroup::withCount('contacts');
-
-        if ($user->isEmployee()) {
-            $query->where('owner_id', $user->id);
+        $ownerIds = $user->accessibleOwnerIds();
+        if ($ownerIds !== null) {
+            $query->whereIn('owner_id', $ownerIds);
         }
 
         return response()->json(['data' => $query->latest()->get()]);
@@ -38,8 +38,10 @@ class ContactGroupController extends Controller
         return response()->json(['data' => $group], 201);
     }
 
-    public function contacts(ContactGroup $contactGroup): JsonResponse
+    public function contacts(Request $request, ContactGroup $contactGroup): JsonResponse
     {
+        $this->authorizeGroup($request, $contactGroup);
+
         return response()->json([
             'data' => $contactGroup->contacts()->select('contacts.id', 'first_name', 'last_name', 'email', 'status')->get(),
         ]);
@@ -47,10 +49,19 @@ class ContactGroupController extends Controller
 
     public function addContacts(Request $request, ContactGroup $contactGroup): JsonResponse
     {
+        $this->authorizeGroup($request, $contactGroup);
+
         $validated = $request->validate([
             'contact_ids' => ['required', 'array', 'min:1'],
             'contact_ids.*' => ['exists:contacts,id'],
         ]);
+
+        $contacts = Contact::query()->whereIn('id', $validated['contact_ids'])->get();
+        foreach ($contacts as $contact) {
+            if (!$request->user()->canManageRecord((int) $contact->owner_id)) {
+                abort(403, 'Forbidden. You do not have access to one or more contacts.');
+            }
+        }
 
         $contactGroup->contacts()->syncWithoutDetaching($validated['contact_ids']);
 
@@ -60,8 +71,9 @@ class ContactGroupController extends Controller
         ]);
     }
 
-    public function removeContact(ContactGroup $contactGroup, Contact $contact): JsonResponse
+    public function removeContact(Request $request, ContactGroup $contactGroup, Contact $contact): JsonResponse
     {
+        $this->authorizeGroup($request, $contactGroup);
         $contactGroup->contacts()->detach($contact->id);
 
         return response()->json([
@@ -70,9 +82,17 @@ class ContactGroupController extends Controller
         ]);
     }
 
-    public function destroy(ContactGroup $contactGroup): JsonResponse
+    public function destroy(Request $request, ContactGroup $contactGroup): JsonResponse
     {
+        $this->authorizeGroup($request, $contactGroup);
         $contactGroup->delete();
         return response()->json(['message' => 'Group deleted.']);
+    }
+
+    private function authorizeGroup(Request $request, ContactGroup $contactGroup): void
+    {
+        if (!$request->user()->canManageRecord((int) $contactGroup->owner_id)) {
+            abort(403, 'Forbidden. You do not have access to this group.');
+        }
     }
 }

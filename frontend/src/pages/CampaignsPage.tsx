@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
-import { Plus, Play, Pause, XCircle, Eye, X } from 'lucide-react';
+import { Plus, Play, Pause, XCircle, Eye, X, Send, CheckCircle2, MailOpen, MousePointerClick, AlertTriangle, UserMinus } from 'lucide-react';
+
+const formatRate = (value: number | undefined) => `${Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`;
 
 export const CampaignsPage: React.FC = () => {
   const qc = useQueryClient();
@@ -114,6 +116,27 @@ export const CampaignsPage: React.FC = () => {
         </button>
       </div>
 
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: 'Sent', value: campaigns?.summary?.sent ?? 0, hint: `${campaigns?.summary?.campaigns ?? 0} campaigns`, icon: Send, color: 'text-blue-600' },
+          { label: 'Delivered', value: campaigns?.summary?.delivered ?? 0, hint: formatRate(campaigns?.summary?.delivery_rate), icon: CheckCircle2, color: 'text-emerald-600' },
+          { label: 'Unique opens', value: campaigns?.summary?.unique_opens ?? 0, hint: formatRate(campaigns?.summary?.open_rate), icon: MailOpen, color: 'text-indigo-600' },
+          { label: 'Unique clicks', value: campaigns?.summary?.unique_clicks ?? 0, hint: formatRate(campaigns?.summary?.click_rate), icon: MousePointerClick, color: 'text-violet-600' },
+        ].map((card) => {
+          const Icon = card.icon;
+          return (
+            <div key={card.label} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-slate-500">{card.label}</span>
+                <Icon className={`w-4 h-4 ${card.color}`} />
+              </div>
+              <p className="mt-2 text-2xl font-semibold text-slate-900">{Number(card.value).toLocaleString()}</p>
+              <p className="mt-1 text-xs text-slate-500">{card.hint}</p>
+            </div>
+          );
+        })}
+      </div>
+
       {showWizard && (
         <form
           onSubmit={(e) => {
@@ -191,6 +214,8 @@ export const CampaignsPage: React.FC = () => {
                 <th className="px-6 py-3 font-medium">Sent</th>
                 <th className="px-6 py-3 font-medium">Delivered</th>
                 <th className="px-6 py-3 font-medium">Opens</th>
+                <th className="px-6 py-3 font-medium">Clicks</th>
+                <th className="px-6 py-3 font-medium">Bounced</th>
                 <th className="px-6 py-3 font-medium">Status</th>
                 <th className="px-6 py-3 font-medium text-right">Actions</th>
               </tr>
@@ -204,6 +229,8 @@ export const CampaignsPage: React.FC = () => {
                     <td className="px-6 py-3 text-slate-600">{c.sent_count}</td>
                     <td className="px-6 py-3 text-slate-600">{c.delivered_count}</td>
                     <td className="px-6 py-3 text-slate-600">{c.unique_open_count}</td>
+                    <td className="px-6 py-3 text-slate-600">{c.unique_click_count}</td>
+                    <td className="px-6 py-3 text-slate-600">{(c.hard_bounce_count ?? 0) + (c.soft_bounce_count ?? 0)}</td>
                     <td className="px-6 py-3"><StatusBadge status={c.status} /></td>
                     <td className="px-6 py-3 text-right space-x-1">
                       <button onClick={() => setSelectedCampaignId(c.id)} title="View details" className="p-1.5 text-slate-600 hover:bg-slate-100 rounded">
@@ -228,7 +255,7 @@ export const CampaignsPage: React.FC = () => {
                   </tr>
                 ))
               ) : (
-                <tr><td colSpan={7} className="px-6 py-8 text-center text-slate-400">No campaigns found.</td></tr>
+                <tr><td colSpan={9} className="px-6 py-8 text-center text-slate-400">No campaigns found.</td></tr>
               )}
             </tbody>
           </table>
@@ -237,7 +264,7 @@ export const CampaignsPage: React.FC = () => {
 
       {selectedCampaignId && campaignDetails && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-lg">
+          <div className="bg-white rounded-xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-lg">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <div>
                 <h3 className="font-semibold text-slate-900">{campaignDetails.campaign?.name}</h3>
@@ -274,12 +301,40 @@ export const CampaignsPage: React.FC = () => {
                 </div>
               </div>
 
+              <div>
+                <h4 className="text-sm font-semibold text-slate-900 mb-3">Tracking summary</h4>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+                  {[
+                    { label: 'Delivered', value: campaignDetails.summary?.delivered ?? 0, rate: formatRate(campaignDetails.summary?.delivery_rate), icon: CheckCircle2, color: 'text-emerald-600' },
+                    { label: 'Unique opens', value: campaignDetails.summary?.unique_opens ?? 0, rate: formatRate(campaignDetails.summary?.open_rate), icon: MailOpen, color: 'text-indigo-600' },
+                    { label: 'Unique clicks', value: campaignDetails.summary?.unique_clicks ?? 0, rate: formatRate(campaignDetails.summary?.click_rate), icon: MousePointerClick, color: 'text-violet-600' },
+                    { label: 'Bounced', value: campaignDetails.summary?.bounced ?? 0, rate: formatRate(campaignDetails.summary?.bounce_rate), icon: AlertTriangle, color: 'text-amber-600' },
+                    { label: 'Complaints', value: campaignDetails.summary?.complaints ?? 0, rate: formatRate(campaignDetails.summary?.complaint_rate), icon: AlertTriangle, color: 'text-red-600' },
+                    { label: 'Unsubscribes', value: campaignDetails.summary?.unsubscribes ?? 0, rate: formatRate(campaignDetails.summary?.unsubscribe_rate), icon: UserMinus, color: 'text-slate-600' },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <div key={item.label} className="p-3 rounded-lg border border-slate-200 bg-white">
+                        <div className="flex items-center justify-between text-xs text-slate-500">
+                          <span>{item.label}</span>
+                          <Icon className={`w-3.5 h-3.5 ${item.color}`} />
+                        </div>
+                        <p className="mt-1 text-lg font-semibold text-slate-900">{Number(item.value).toLocaleString()}</p>
+                        <p className="text-xs text-slate-500">{item.rate}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="border border-slate-200 rounded-lg overflow-hidden">
                 <table className="w-full text-xs text-left">
                   <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
                     <tr>
                       <th className="px-4 py-2.5 font-medium">Recipient</th>
                       <th className="px-4 py-2.5 font-medium">Status</th>
+                      <th className="px-4 py-2.5 font-medium">Opens</th>
+                      <th className="px-4 py-2.5 font-medium">Clicks</th>
                       <th className="px-4 py-2.5 font-medium">Details / Error</th>
                     </tr>
                   </thead>
@@ -289,11 +344,13 @@ export const CampaignsPage: React.FC = () => {
                         <tr key={r.id}>
                           <td className="px-4 py-2.5 font-medium text-slate-900">{r.email}</td>
                           <td className="px-4 py-2.5"><StatusBadge status={r.status} /></td>
+                          <td className="px-4 py-2.5 text-slate-600">{r.open_count ?? 0}</td>
+                          <td className="px-4 py-2.5 text-slate-600">{r.click_count ?? 0}</td>
                           <td className="px-4 py-2.5 text-slate-500">{r.bounce_reason || r.ses_message_id || '-'}</td>
                         </tr>
                       ))
                     ) : (
-                      <tr><td colSpan={3} className="px-4 py-6 text-center text-slate-400">No recipients queued yet.</td></tr>
+                      <tr><td colSpan={5} className="px-4 py-6 text-center text-slate-400">No recipients queued yet.</td></tr>
                     )}
                   </tbody>
                 </table>

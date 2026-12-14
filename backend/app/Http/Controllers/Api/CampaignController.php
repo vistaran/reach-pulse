@@ -4,9 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Campaign;
+use App\Models\ContactGroup;
+use App\Models\ContactSegment;
+use App\Models\User;
 use App\Services\Campaign\CampaignSendingService;
+use App\Services\Campaign\TrackingSummary;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class CampaignController extends Controller
 {
@@ -14,19 +19,36 @@ class CampaignController extends Controller
     {
         $user = $request->user();
         $query = Campaign::with(['senderIdentity:id,display_name,email', 'user:id,name']);
-
-        if ($user->isEmployee()) {
-            $query->where('user_id', $user->id);
-        } elseif ($user->isManager()) {
-            $subIds = $user->subordinates()->pluck('id')->push($user->id);
-            $query->whereIn('user_id', $subIds);
-        }
+        $this->scopeOwners($query, $user, 'user_id');
 
         if ($status = $request->query('status')) {
             $query->where('status', $status);
         }
 
-        return response()->json($query->latest()->paginate(20));
+        $totals = (clone $query)
+            ->setEagerLoads([])
+            ->reorder()
+            ->selectRaw('
+                COUNT(*) as campaigns,
+                COALESCE(SUM(total_recipients), 0) as recipients,
+                COALESCE(SUM(sent_count), 0) as sent,
+                COALESCE(SUM(delivered_count), 0) as delivered,
+                COALESCE(SUM(hard_bounce_count + soft_bounce_count), 0) as bounced,
+                COALESCE(SUM(complaint_count), 0) as complaints,
+                COALESCE(SUM(unique_open_count), 0) as unique_opens,
+                COALESCE(SUM(open_count), 0) as opens,
+                COALESCE(SUM(unique_click_count), 0) as unique_clicks,
+                COALESCE(SUM(click_count), 0) as clicks,
+                COALESCE(SUM(unsubscribe_count), 0) as unsubscribes
+            ')
+            ->first();
+
+        $page = $query->latest()->paginate(20);
+
+        return response()->json([
+            ...$page->toArray(),
+            'summary' => TrackingSummary::from($totals),
+        ]);
     }
 
     public function store(Request $request): JsonResponse
@@ -47,7 +69,14 @@ class CampaignController extends Controller
             'batch_size' => ['integer', 'min:10', 'max:500'],
             'send_rate_per_second' => ['integer', 'min:1', 'max:50'],
             'scheduled_at' => ['nullable', 'date'],
+            'target_segment_ids' => ['array'],
         ]);
+
+        $user = $request->user();
+        $this->assertSenderAllowed($user, (int) $validated['sender_identity_id']);
+        $this->assertOwnedIds($user, ContactGroup::class, $validated['target_group_ids'] ?? [], 'target_group_ids');
+        $this->assertOwnedIds($user, ContactGroup::class, $validated['exclude_group_ids'] ?? [], 'exclude_group_ids');
+        $this->assertOwnedIds($user, ContactSegment::class, $validated['target_segment_ids'] ?? [], 'target_segment_ids');
 
         $campaign = Campaign::create([
             ...$validated,
@@ -58,20 +87,26 @@ class CampaignController extends Controller
         return response()->json(['data' => $campaign->load('senderIdentity')], 201);
     }
 
-    public function show(Campaign $campaign): JsonResponse
+    public function show(Request $request, Campaign $campaign): JsonResponse
     {
+        $this->authorizeCampaign($request, $campaign);
+
         return response()->json([
             'data' => $campaign->load(['senderIdentity:id,display_name,email', 'user:id,name']),
         ]);
     }
 
-    public function validateLaunch(Campaign $campaign, CampaignSendingService $service): JsonResponse
+    public function validateLaunch(Request $request, Campaign $campaign, CampaignSendingService $service): JsonResponse
     {
+        $this->authorizeCampaign($request, $campaign);
+
         return response()->json($service->validateForLaunch($campaign));
     }
 
-    public function launch(Campaign $campaign, CampaignSendingService $service): JsonResponse
+    public function launch(Request $request, Campaign $campaign, CampaignSendingService $service): JsonResponse
     {
+        $this->authorizeCampaign($request, $campaign);
+
         $validation = $service->validateForLaunch($campaign);
         if (!$validation['valid']) {
             return response()->json([
@@ -88,33 +123,81 @@ class CampaignController extends Controller
         ]);
     }
 
-    public function pause(Campaign $campaign): JsonResponse
+    public function pause(Request $request, Campaign $campaign): JsonResponse
     {
+        $this->authorizeCampaign($request, $campaign);
         $campaign->update(['status' => 'paused', 'pause_reason' => 'Paused by user']);
         return response()->json(['data' => $campaign->fresh()]);
     }
 
-    public function cancel(Campaign $campaign): JsonResponse
+    public function cancel(Request $request, Campaign $campaign): JsonResponse
     {
+        $this->authorizeCampaign($request, $campaign);
         $campaign->update(['status' => 'cancelled']);
         return response()->json(['data' => $campaign->fresh()]);
     }
 
-    public function analytics(Campaign $campaign): JsonResponse
+    public function analytics(Request $request, Campaign $campaign): JsonResponse
     {
-        $sent = max(1, $campaign->sent_count);
-        $delivered = max(1, $campaign->delivered_count ?: $campaign->sent_count);
+        $this->authorizeCampaign($request, $campaign);
 
         return response()->json([
             'campaign' => $campaign,
-            'rates' => [
-                'delivery_rate' => round(($campaign->delivered_count / $sent) * 100, 2),
-                'bounce_rate' => round((($campaign->hard_bounce_count + $campaign->soft_bounce_count) / $sent) * 100, 2),
-                'complaint_rate' => round(($campaign->complaint_count / $sent) * 100, 3),
-                'open_rate' => round(($campaign->unique_open_count / $delivered) * 100, 2),
-                'click_rate' => round(($campaign->unique_click_count / $delivered) * 100, 2),
-            ],
+            'summary' => TrackingSummary::from($campaign),
+            'rates' => TrackingSummary::from($campaign),
             'recipients' => $campaign->recipients()->latest()->paginate(50),
         ]);
+    }
+
+    private function authorizeCampaign(Request $request, Campaign $campaign): void
+    {
+        if (!$request->user()->canManageRecord((int) $campaign->user_id)) {
+            abort(403, 'Forbidden. You do not have access to this campaign.');
+        }
+    }
+
+    private function scopeOwners($query, User $user, string $column): void
+    {
+        $ids = $user->accessibleOwnerIds();
+        if ($ids !== null) {
+            $query->whereIn($column, $ids);
+        }
+    }
+
+    private function assertSenderAllowed(User $user, int $senderId): void
+    {
+        if ($user->isSuperAdmin()) {
+            return;
+        }
+
+        $assigned = $user->senderIdentities()->where('sender_identities.id', $senderId)->exists();
+        if (!$assigned) {
+            throw ValidationException::withMessages([
+                'sender_identity_id' => ['You can only send from a sender identity assigned to you.'],
+            ]);
+        }
+    }
+
+    /**
+     * @param  class-string  $model
+     * @param  array<int>  $ids
+     */
+    private function assertOwnedIds(User $user, string $model, array $ids, string $field): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $query = $model::query()->whereIn('id', $ids);
+        $ownerIds = $user->accessibleOwnerIds();
+        if ($ownerIds !== null) {
+            $query->whereIn('owner_id', $ownerIds);
+        }
+
+        if ($query->count() !== count(array_unique($ids))) {
+            throw ValidationException::withMessages([
+                $field => ['One or more selected records are not available to you.'],
+            ]);
+        }
     }
 }

@@ -29,11 +29,9 @@ class DashboardController extends Controller
 
         $campaignQuery = Campaign::query()->where('created_at', '>=', $startDate);
 
-        if ($user->isEmployee()) {
-            $campaignQuery->where('user_id', $user->id);
-        } elseif ($user->isManager()) {
-            $subordinateIds = $user->subordinates()->pluck('id')->push($user->id);
-            $campaignQuery->whereIn('user_id', $subordinateIds);
+        $ownerIds = $user->accessibleOwnerIds();
+        if ($ownerIds !== null) {
+            $campaignQuery->whereIn('user_id', $ownerIds);
         }
 
         $stats = (clone $campaignQuery)->selectRaw('

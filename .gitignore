@@ -18,8 +18,15 @@
 *.log
 /backend/storage/logs/*
 !/backend/storage/logs/.gitkeep
+/backend/storage/framework/cache/data/*
+!/backend/storage/framework/cache/data/.gitkeep
+/backend/storage/framework/sessions/*
+!/backend/storage/framework/sessions/.gitkeep
+/backend/storage/framework/views/*
+!/backend/storage/framework/views/.gitkeep
 /backend/bootstrap/cache/*
 !/backend/bootstrap/cache/.gitkeep
+/backend/.phpunit.result.cache
 
 # IDE & OS
 .idea/

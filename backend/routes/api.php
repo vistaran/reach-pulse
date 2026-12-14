@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\AgentContactController;
+use App\Http\Controllers\Api\AgentTrackingController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CampaignController;
 use App\Http\Controllers\Api\ContactController;
@@ -18,7 +20,16 @@ use Illuminate\Support\Facades\Route;
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 Route::post('/webhooks/ses', [SesWebhookController::class, 'handle']);
 Route::get('/public/track/open/{token}', [PublicTrackingController::class, 'trackOpen']);
+Route::get('/public/track/click/{token}', [PublicTrackingController::class, 'trackClick']);
 Route::match(['get', 'post'], '/public/unsubscribe/{token}', [PublicTrackingController::class, 'unsubscribe']);
+
+Route::middleware(['agent.api', 'throttle:60,1'])->group(function () {
+    Route::get('/agent/tracking', [AgentTrackingController::class, 'index']);
+    Route::get('/agent/contacts', [AgentContactController::class, 'index']);
+    Route::post('/agent/contacts/bulk', [AgentContactController::class, 'bulk']);
+    Route::post('/agent/contacts', [AgentContactController::class, 'store']);
+    Route::post('/agent/groups/{contactGroup}/contacts', [AgentContactController::class, 'addToGroup']);
+});
 
 // Protected API Routes
 Route::middleware(['auth:sanctum'])->group(function () {

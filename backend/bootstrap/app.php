@@ -14,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->alias([
             'role' => \App\Http\Middleware\EnsureUserHasRole::class,
+            'agent.api' => \App\Http\Middleware\VerifyAgentApiKey::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

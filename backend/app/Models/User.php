@@ -91,4 +91,43 @@ class User extends Authenticatable
         $roles = (array) $roles;
         return in_array($this->role?->name, $roles, true);
     }
+
+    /**
+     * Owner ids this user may read and change.
+     * Null means every user (super admin).
+     *
+     * @return array<int>|null
+     */
+    public function accessibleOwnerIds(): ?array
+    {
+        if ($this->isSuperAdmin()) {
+            return null;
+        }
+
+        if ($this->isManager()) {
+            return User::query()
+                ->where('manager_id', $this->id)
+                ->pluck('id')
+                ->push($this->id)
+                ->map(fn ($id) => (int) $id)
+                ->all();
+        }
+
+        return [(int) $this->id];
+    }
+
+    public function canManageRecord(?int $ownerId): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        if ($ownerId === null) {
+            return false;
+        }
+
+        $ids = $this->accessibleOwnerIds();
+
+        return $ids !== null && in_array($ownerId, $ids, true);
+    }
 }

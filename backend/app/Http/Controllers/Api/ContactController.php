@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Contact;
+use App\Models\ContactGroup;
 use App\Models\Suppression;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,9 +16,9 @@ class ContactController extends Controller
     {
         $user = $request->user();
         $query = Contact::with('groups:id,name');
-
-        if ($user->isEmployee()) {
-            $query->where('owner_id', $user->id);
+        $ownerIds = $user->accessibleOwnerIds();
+        if ($ownerIds !== null) {
+            $query->whereIn('owner_id', $ownerIds);
         }
 
         if ($search = $request->query('search')) {
@@ -51,6 +52,8 @@ class ContactController extends Controller
             'group_ids' => ['array'],
             'group_ids.*' => ['exists:contact_groups,id'],
         ]);
+
+        $this->assertGroupsAccessible($request->user(), $validated['group_ids'] ?? []);
 
         $email = strtolower(trim($validated['email']));
         $isSuppressed = Suppression::isSuppressed($email);
@@ -105,6 +108,9 @@ class ContactController extends Controller
 
         $ownerId = $request->user()->id;
         $groupId = $request->input('group_id');
+        if ($groupId) {
+            $this->assertGroupsAccessible($request->user(), [(int) $groupId]);
+        }
 
         while (($row = fgetcsv($handle)) !== false) {
             $report['total_rows']++;
@@ -153,9 +159,33 @@ class ContactController extends Controller
         return response()->json(['report' => $report]);
     }
 
-    public function destroy(Contact $contact): JsonResponse
+    public function destroy(Request $request, Contact $contact): JsonResponse
     {
+        if (!$request->user()->canManageRecord((int) $contact->owner_id)) {
+            abort(403, 'Forbidden. You do not have access to this contact.');
+        }
+
         $contact->delete();
         return response()->json(['message' => 'Contact deleted.']);
+    }
+
+    /**
+     * @param  array<int>  $groupIds
+     */
+    private function assertGroupsAccessible($user, array $groupIds): void
+    {
+        if ($groupIds === []) {
+            return;
+        }
+
+        $query = ContactGroup::query()->whereIn('id', $groupIds);
+        $ownerIds = $user->accessibleOwnerIds();
+        if ($ownerIds !== null) {
+            $query->whereIn('owner_id', $ownerIds);
+        }
+
+        if ($query->count() !== count(array_unique($groupIds))) {
+            abort(403, 'Forbidden. One or more groups are not available to you.');
+        }
     }
 }

@@ -7,6 +7,7 @@ use App\Models\CampaignEvent;
 use App\Models\CampaignRecipient;
 use App\Models\Suppression;
 use App\Models\UnsubscribeRequest;
+use App\Services\Tracking\ClickTracker;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -82,5 +83,40 @@ class PublicTrackingController extends Controller
 
         return response('<html><body style="font-family:sans-serif;text-align:center;padding:48px;"><h2>You have been unsubscribed</h2><p>You will no longer receive marketing emails from us.</p></body></html>', 200)
             ->header('Content-Type', 'text/html');
+    }
+
+    public function trackClick(Request $request, string $token, ClickTracker $clicks)
+    {
+        $url = $clicks->verify(
+            $token,
+            (string) $request->query('u', ''),
+            (string) $request->query('s', '')
+        );
+
+        if ($url === null) {
+            return response('Invalid tracking link.', 403);
+        }
+
+        $recipient = CampaignRecipient::with('campaign')->where('tracking_token', $token)->first();
+        if ($recipient) {
+            $recipient->increment('click_count');
+            if (is_null($recipient->clicked_at)) {
+                $recipient->update(['clicked_at' => now()]);
+                $recipient->campaign?->increment('unique_click_count');
+            }
+            $recipient->campaign?->increment('click_count');
+
+            CampaignEvent::create([
+                'campaign_id' => $recipient->campaign_id,
+                'campaign_recipient_id' => $recipient->id,
+                'event_type' => 'click',
+                'url' => $url,
+                'user_agent' => $request->userAgent(),
+                'ip_address' => $request->ip(),
+                'occurred_at' => now(),
+            ]);
+        }
+
+        return redirect()->away($url);
     }
 }

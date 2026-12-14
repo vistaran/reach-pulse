@@ -57,8 +57,13 @@ class SenderIdentityController extends Controller
         return response()->json(['data' => $sender->load('users:id,name,email')], 201);
     }
 
-    public function verify(SenderIdentity $senderIdentity, SesService $sesService): JsonResponse
+    public function verify(Request $request, SenderIdentity $senderIdentity, SesService $sesService): JsonResponse
     {
+        $user = $request->user();
+        if ($user->isEmployee() && !$senderIdentity->users()->where('users.id', $user->id)->exists()) {
+            abort(403, 'Forbidden. This sender identity is not assigned to you.');
+        }
+
         $result = $sesService->getIdentityStatus($senderIdentity->awsSesAccount, $senderIdentity->email);
 
         if ($result['success']) {
