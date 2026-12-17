@@ -208,38 +208,50 @@ export const CampaignsPage: React.FC = () => {
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm text-left">
+          <table className="w-full min-w-[720px] table-fixed text-sm text-left lg:min-w-0">
             <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="px-6 py-3 font-medium">Campaign</th>
-                <th className="px-6 py-3 font-medium">Sender</th>
-                <th className="px-6 py-3 font-medium">Sent</th>
-                <th className="px-6 py-3 font-medium">Delivered</th>
-                <th className="px-6 py-3 font-medium">Opens</th>
-                <th className="px-6 py-3 font-medium">Clicks</th>
-                <th className="px-6 py-3 font-medium">Bounced</th>
-                <th className="px-6 py-3 font-medium">Status</th>
-                <th className="px-6 py-3 font-medium text-right">Actions</th>
+                <th className="w-[22%] px-3 py-3 font-medium">Campaign</th>
+                <th className="w-[16%] px-3 py-3 font-medium">Sender</th>
+                <th className="w-[7%] px-2 py-3 font-medium">Sent</th>
+                <th className="w-[8%] px-2 py-3 font-medium">Delivered</th>
+                <th className="w-[7%] px-2 py-3 font-medium">Opens</th>
+                <th className="w-[7%] px-2 py-3 font-medium">Clicks</th>
+                <th className="w-[8%] px-2 py-3 font-medium">Bounced</th>
+                <th className="w-[11%] px-2 py-3 font-medium">Status</th>
+                <th className="w-[14%] px-3 py-3 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {campaigns?.data?.length > 0 ? (
                 campaigns.data.map((c: any) => (
                   <tr key={c.id} className="hover:bg-slate-50">
-                    <td className="px-6 py-3 font-medium text-slate-900">{c.name}</td>
-                    <td className="px-6 py-3 text-slate-600">{c.sender_identity?.email}</td>
-                    <td className="px-6 py-3 text-slate-600">{c.sent_count}</td>
-                    <td className="px-6 py-3 text-slate-600">{c.delivered_count}</td>
-                    <td className="px-6 py-3 text-slate-600">{c.unique_open_count}</td>
-                    <td className="px-6 py-3 text-slate-600">{c.unique_click_count}</td>
-                    <td className="px-6 py-3 text-slate-600">{(c.hard_bounce_count ?? 0) + (c.soft_bounce_count ?? 0)}</td>
-                    <td className="px-6 py-3"><StatusBadge status={c.status} /></td>
-                    <td className="px-6 py-3 text-right space-x-1">
+                    <td className="px-3 py-3 font-medium text-slate-900">
+                      <p className="truncate" title={c.name}>{c.name}</p>
+                      {c.pause_reason && (
+                        <p className="mt-0.5 truncate text-xs font-normal text-slate-500" title={c.pause_reason}>
+                          {c.pause_reason}
+                        </p>
+                      )}
+                    </td>
+                    <td className="truncate px-3 py-3 text-slate-600" title={c.sender_identity?.email}>{c.sender_identity?.email}</td>
+                    <td className="px-2 py-3 text-slate-600">{c.sent_count}</td>
+                    <td className="px-2 py-3 text-slate-600">{c.delivered_count}</td>
+                    <td className="px-2 py-3 text-slate-600">{c.unique_open_count}</td>
+                    <td className="px-2 py-3 text-slate-600">{c.unique_click_count}</td>
+                    <td className="px-2 py-3 text-slate-600">{(c.hard_bounce_count ?? 0) + (c.soft_bounce_count ?? 0)}</td>
+                    <td className="px-2 py-3"><StatusBadge status={c.status} /></td>
+                    <td className="space-x-1 whitespace-nowrap px-3 py-3 text-right">
                       <button onClick={() => setSelectedCampaignId(c.id)} title="View details" className="p-1.5 text-slate-600 hover:bg-slate-100 rounded">
                         <Eye className="w-4 h-4" />
                       </button>
-                      {c.status === 'draft' && (
-                        <button onClick={() => launchMutation.mutate(c.id)} title="Launch" className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded">
+                      {['draft', 'scheduled', 'paused', 'failed'].includes(c.status) && (
+                        <button
+                          onClick={() => launchMutation.mutate(c.id)}
+                          disabled={launchMutation.isPending}
+                          title={c.status === 'draft' || c.status === 'scheduled' ? 'Launch' : 'Resume'}
+                          className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded disabled:opacity-50"
+                        >
                           <Play className="w-4 h-4" />
                         </button>
                       )}

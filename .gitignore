@@ -3,7 +3,6 @@
 /backend/vendor
 
 # Environment files
-.env
 /backend/.env
 /frontend/.env
 /frontend/.env.local
@@ -30,6 +29,7 @@
 
 # IDE & OS
 .idea/
-.vscode/
 .DS_Store
 Thumbs.db
+config.bat
+node_modules
