@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -15,6 +15,7 @@ export const ContactsPage: React.FC = () => {
   const [company, setCompany] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [importReport, setImportReport] = useState<any>(null);
+  const csvInputRef = useRef<HTMLInputElement>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['contacts', search],
@@ -69,6 +70,10 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['groups'] });
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'CSV import failed');
+    } finally {
+      if (csvInputRef.current) {
+        csvInputRef.current.value = '';
+      }
     }
   };
 
@@ -83,7 +88,7 @@ export const ContactsPage: React.FC = () => {
           <label className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-md cursor-pointer">
             <Upload className="w-4 h-4" />
             Import CSV
-            <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
+            <input ref={csvInputRef} type="file" accept=".csv,text/csv" onChange={handleCsvUpload} className="hidden" />
           </label>
           <button
             onClick={() => setShowAdd(!showAdd)}
