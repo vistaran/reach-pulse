@@ -15,7 +15,14 @@ import { DeliverabilityPage } from '@/pages/DeliverabilityPage';
 import { SuppressionsPage } from '@/pages/SuppressionsPage';
 import { SesSettingsPage } from '@/pages/SesSettingsPage';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
 const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
@@ -53,6 +60,7 @@ export function App() {
               <Route path="suppressions" element={<SuppressionsPage />} />
               <Route path="settings/ses" element={<SesSettingsPage />} />
             </Route>
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
         <Toaster position="top-right" richColors />

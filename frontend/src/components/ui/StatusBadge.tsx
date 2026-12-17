@@ -19,12 +19,13 @@ const styles: Record<string, string> = {
   cancelled: 'bg-slate-100 text-slate-500 border-slate-200',
 };
 
-export const StatusBadge: React.FC<{ status: string }> = ({ status }) => {
-  const key = status.toLowerCase();
+export const StatusBadge: React.FC<{ status?: string | null }> = ({ status }) => {
+  const normalized = (status ?? '').trim() || 'unknown';
+  const key = normalized.toLowerCase();
   const cls = styles[key] || 'bg-slate-100 text-slate-700 border-slate-200';
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border capitalize ${cls}`}>
-      {status.replace(/_/g, ' ')}
+      {normalized.replace(/_/g, ' ')}
     </span>
   );
 };
