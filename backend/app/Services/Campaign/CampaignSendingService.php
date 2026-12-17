@@ -9,7 +9,6 @@ use App\Models\Contact;
 use App\Models\ContactGroup;
 use App\Models\ContactSegment;
 use App\Models\DeliverabilityAlert;
-use App\Models\Suppression;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -24,18 +23,18 @@ class CampaignSendingService
         $warnings = [];
 
         $sender = $campaign->senderIdentity;
-        if (!$sender || $sender->status !== 'active') {
+        if (! $sender || $sender->status !== 'active') {
             $errors[] = 'Selected sender identity is inactive or missing.';
         } elseif ($sender->verification_status !== 'verified') {
             $errors[] = 'Sender identity is not verified in Amazon SES.';
         }
 
         $sesAccount = $sender?->awsSesAccount;
-        if (!$sesAccount || !$sesAccount->is_active || !$sesAccount->sending_enabled) {
+        if (! $sesAccount || ! $sesAccount->is_active || ! $sesAccount->sending_enabled) {
             $errors[] = 'Associated AWS SES account is disabled.';
         }
 
-        if ($campaign->type === 'marketing' && !str_contains($campaign->html_content, '{{unsubscribe_url}}')) {
+        if ($campaign->type === 'marketing' && ! str_contains($campaign->html_content, '{{unsubscribe_url}}')) {
             $warnings[] = 'Marketing campaign should include {{unsubscribe_url}}. A compliance footer will be appended automatically.';
         }
 
@@ -62,7 +61,7 @@ class CampaignSendingService
     public function resolveEligibleContactsQuery(Campaign $campaign)
     {
         $campaign->loadMissing('user.role');
-        if (!$campaign->user) {
+        if (! $campaign->user) {
             return Contact::query()->whereRaw('0 = 1');
         }
 
@@ -80,7 +79,7 @@ class CampaignSendingService
         }
 
         $groupIds = $this->accessibleGroupIds($campaign->target_group_ids ?? [], $ownerIds);
-        if (!empty($campaign->target_group_ids)) {
+        if (! empty($campaign->target_group_ids)) {
             if ($groupIds === []) {
                 $query->whereRaw('0 = 1');
             } else {
@@ -93,7 +92,7 @@ class CampaignSendingService
         $this->applySegmentFilters($query, $campaign->target_segment_ids ?? [], $ownerIds);
 
         $excludeGroupIds = $campaign->exclude_group_ids ?? [];
-        if (!empty($excludeGroupIds)) {
+        if (! empty($excludeGroupIds)) {
             $query->whereDoesntHave('groups', function ($q) use ($excludeGroupIds) {
                 $q->whereIn('contact_groups.id', $excludeGroupIds);
             });
@@ -111,7 +110,7 @@ class CampaignSendingService
 
         DB::transaction(function () use ($campaign, &$shouldDispatch) {
             $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
-            if (!$locked || in_array($locked->status, ['queued', 'sending', 'completed'], true)) {
+            if (! $locked || in_array($locked->status, ['queued', 'sending', 'completed'], true)) {
                 return;
             }
 
@@ -138,8 +137,26 @@ class CampaignSendingService
                 CampaignRecipient::insertOrIgnore($chunk);
             }
 
+            $queued = CampaignRecipient::query()
+                ->where('campaign_id', $campaign->id)
+                ->where('status', 'queued')
+                ->count();
+
+            if ($queued === 0) {
+                $campaign->update([
+                    'status' => 'failed',
+                    'pause_reason' => 'No eligible recipients were available to send.',
+                    'total_recipients' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
+                    'started_at' => $campaign->started_at ?? $now,
+                ]);
+                $shouldDispatch = false;
+
+                return;
+            }
+
             $campaign->update([
                 'status' => 'queued',
+                'pause_reason' => null,
                 'total_recipients' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
                 'started_at' => $campaign->started_at ?? $now,
             ]);
@@ -147,7 +164,7 @@ class CampaignSendingService
             $shouldDispatch = true;
         });
 
-        if (!$shouldDispatch) {
+        if (! $shouldDispatch) {
             return;
         }
 
@@ -165,6 +182,32 @@ class CampaignSendingService
                     $index++;
                 }
             });
+    }
+
+    /**
+     * Send campaigns whose schedule is due. Invalid campaigns are marked failed
+     * so the scheduler does not leave them queued with nothing to send.
+     */
+    public function launchDueScheduledCampaigns(): void
+    {
+        $dueCampaigns = Campaign::query()
+            ->where('status', 'scheduled')
+            ->where('scheduled_at', '<=', now())
+            ->get();
+
+        foreach ($dueCampaigns as $campaign) {
+            $validation = $this->validateForLaunch($campaign);
+            if (! $validation['valid']) {
+                $campaign->update([
+                    'status' => 'failed',
+                    'pause_reason' => mb_substr(implode(' ', $validation['errors']), 0, 255),
+                ]);
+
+                continue;
+            }
+
+            $this->launch($campaign);
+        }
     }
 
     /**
@@ -234,13 +277,13 @@ class CampaignSendingService
 
         $query->where(function ($inner) use ($rules, $allowed, $boolean, &$applied) {
             foreach ($rules as $rule) {
-                if (!is_array($rule)) {
+                if (! is_array($rule)) {
                     continue;
                 }
                 $field = (string) ($rule['field'] ?? '');
                 $operator = (string) ($rule['operator'] ?? '=');
                 $value = (string) ($rule['value'] ?? '');
-                if (!in_array($field, $allowed, true)) {
+                if (! in_array($field, $allowed, true)) {
                     continue;
                 }
 
@@ -249,15 +292,15 @@ class CampaignSendingService
                 if ($operator === '!=') {
                     $inner->{$method}($field, '!=', $value);
                 } elseif ($operator === 'like') {
-                    $inner->{$method}($field, 'like', '%' . $value . '%');
+                    $inner->{$method}($field, 'like', '%'.$value.'%');
                 } elseif ($operator === 'not_like') {
-                    $inner->{$method}($field, 'not like', '%' . $value . '%');
+                    $inner->{$method}($field, 'not like', '%'.$value.'%');
                 } else {
                     $inner->{$method}($field, '=', $value);
                 }
             }
 
-            if (!$applied) {
+            if (! $applied) {
                 $inner->whereRaw('0 = 1');
             }
         });
@@ -270,7 +313,7 @@ class CampaignSendingService
     {
         DB::transaction(function () use ($campaign) {
             $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
-            if (!$locked || in_array($locked->status, ['paused', 'cancelled', 'completed', 'failed'], true)) {
+            if (! $locked || in_array($locked->status, ['paused', 'cancelled', 'completed', 'failed'], true)) {
                 return;
             }
 

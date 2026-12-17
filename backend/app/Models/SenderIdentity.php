@@ -57,4 +57,23 @@ class SenderIdentity extends Model
     {
         return $this->hasMany(Campaign::class);
     }
+
+    /**
+     * Zero daily send counts whose reset date is missing or before today.
+     * A second run on the same day leaves counters that were already reset.
+     */
+    public static function resetStaleDailyCounters(): int
+    {
+        $today = now()->toDateString();
+
+        return static::query()
+            ->where(function ($query) use ($today) {
+                $query->whereNull('daily_sent_reset_date')
+                    ->orWhere('daily_sent_reset_date', '<', $today);
+            })
+            ->update([
+                'daily_sent' => 0,
+                'daily_sent_reset_date' => $today,
+            ]);
+    }
 }
