@@ -75,6 +75,7 @@ export const CampaignsPage: React.FC = () => {
       toast.success('Campaign paused');
       qc.invalidateQueries({ queryKey: ['campaigns'] });
     },
+    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to pause campaign'),
   });
 
   const cancelMutation = useMutation({
@@ -83,6 +84,7 @@ export const CampaignsPage: React.FC = () => {
       toast.success('Campaign cancelled');
       qc.invalidateQueries({ queryKey: ['campaigns'] });
     },
+    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to cancel campaign'),
   });
 
   const handleTemplateChange = (id: string) => {
