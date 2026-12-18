@@ -52,6 +52,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     // Contacts & Groups
     Route::get('/contacts', [ContactController::class, 'index']);
     Route::post('/contacts', [ContactController::class, 'store']);
+    Route::put('/contacts/{contact}', [ContactController::class, 'update']);
     Route::post('/contacts/import-csv', [ContactController::class, 'importCsv']);
     Route::delete('/contacts/{contact}', [ContactController::class, 'destroy']);
 

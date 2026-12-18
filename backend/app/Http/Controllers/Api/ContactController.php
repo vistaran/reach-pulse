@@ -84,6 +84,49 @@ class ContactController extends Controller
         return response()->json(['data' => $contact->load('groups:id,name')], 201);
     }
 
+    public function update(Request $request, Contact $contact): JsonResponse
+    {
+        if (!$request->user()->canManageRecord((int) $contact->owner_id)) {
+            abort(403, 'Forbidden. You do not have access to this contact.');
+        }
+
+        $validated = $request->validate([
+            'first_name' => ['nullable', 'string', 'max:255'],
+            'last_name' => ['nullable', 'string', 'max:255'],
+            'email' => ['required', 'email', Rule::unique('contacts', 'email')->ignore($contact->id)],
+            'company' => ['nullable', 'string', 'max:255'],
+            'job_title' => ['nullable', 'string', 'max:255'],
+            'phone' => ['nullable', 'string', 'max:50'],
+            'website' => ['nullable', 'string', 'max:255'],
+            'country' => ['nullable', 'string', 'max:100'],
+            'city' => ['nullable', 'string', 'max:100'],
+            'group_ids' => ['array'],
+            'group_ids.*' => ['exists:contact_groups,id'],
+        ]);
+
+        $this->assertGroupsAccessible($request->user(), $validated['group_ids'] ?? []);
+
+        $email = strtolower(trim($validated['email']));
+        $attributes = [
+            ...$validated,
+            'email' => $email,
+        ];
+        unset($attributes['group_ids']);
+
+        if ($email !== strtolower($contact->email) && Suppression::isSuppressed($email)) {
+            $attributes['status'] = 'unsubscribed';
+            $attributes['consent_status'] = 'opted_out';
+        }
+
+        $contact->update($attributes);
+
+        if (array_key_exists('group_ids', $validated)) {
+            $contact->groups()->sync($validated['group_ids'] ?? []);
+        }
+
+        return response()->json(['data' => $contact->fresh()->load('groups:id,name')]);
+    }
+
     public function importCsv(Request $request): JsonResponse
     {
         $request->validate([

@@ -285,14 +285,25 @@ export const CampaignAiPage: React.FC = () => {
               <label className="block text-xs text-slate-600">Subject
                 <input value={subject} onChange={(e) => setSubject(e.target.value)} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-md text-sm" />
               </label>
-              <label className="block text-xs text-slate-600">Email
-                <textarea value={body} onChange={(e) => setBody(e.target.value)} rows={8} className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-mono" />
-              </label>
+              <div className="block text-xs text-slate-600">
+                <span>Email</span>
+                <div
+                  key={`${selected.id}-${selected.updated_at || ''}`}
+                  contentEditable
+                  suppressContentEditableWarning
+                  onInput={(event) => setBody(event.currentTarget.innerHTML)}
+                  className="mt-1 min-h-40 w-full px-3 py-2 border border-slate-300 rounded-md bg-white text-sm leading-6 text-slate-800 [&_p]:mb-3 [&_a]:text-blue-700 [&_a]:underline"
+                  dangerouslySetInnerHTML={{ __html: selected.email_body || '' }}
+                />
+              </div>
               {original && (
                 <details className="text-xs text-slate-600">
                   <summary>Original AI draft</summary>
                   <p className="mt-2 font-medium">{original.subject}</p>
-                  <div className="mt-1 whitespace-pre-wrap">{original.email_body}</div>
+                  <div
+                    className="mt-1 text-sm leading-6 text-slate-800 [&_p]:mb-3"
+                    dangerouslySetInnerHTML={{ __html: original.email_body || '' }}
+                  />
                 </details>
               )}
               <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={2} placeholder="Regeneration feedback, for example: make this shorter and less promotional." className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm" />
