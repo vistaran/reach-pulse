@@ -31,5 +31,11 @@
         <env name="SESSION_DRIVER" value="array"/>
         <env name="SES_MOCK_MODE" value="true"/>
         <env name="AGENT_API_KEY" value="test-agent-key"/>
+        <env name="DEEPSEEK_API_KEY" value="test-deepseek-key"/>
+        <env name="DEEPSEEK_MODEL" value="deepseek-chat"/>
+        <env name="FIRECRAWL_BASE_URL" value="https://firecrawl.test"/>
+        <env name="FIRECRAWL_API_KEY" value="test-firecrawl-key"/>
+        <env name="AI_MAX_RETRIES" value="1"/>
+        <env name="AI_REQUESTS_PER_MINUTE" value="1000"/>
     </php>
 </phpunit>

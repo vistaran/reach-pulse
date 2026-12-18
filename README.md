@@ -84,11 +84,12 @@ Open **Windows PowerShell** terminals:
   php artisan schedule:work
   ```
 
-- **Terminal 3 - Optional Windows Queue Worker (only if not using Horizon in WSL2):**
+- **Terminal 3 - Queue worker (required for AI generation and sending; Horizon is optional):**
   ```powershell
   cd C:\wamp64\www\bulk-emails-app\backend
-  php artisan queue:work --tries=4
+  php artisan queue:work redis --sleep=1 --tries=3 --timeout=200
   ```
+  WSL2 equivalent: `php artisan queue:work redis --sleep=1 --tries=3 --timeout=200` or `php artisan horizon`.
 
 - **Terminal 4 - React Frontend:**
   ```powershell

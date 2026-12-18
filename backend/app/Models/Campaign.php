@@ -50,6 +50,7 @@ class Campaign extends Model
         'unique_click_count',
         'unsubscribe_count',
         'idempotency_key',
+        'uses_ai_personalization',
     ];
 
     protected function casts(): array
@@ -61,6 +62,7 @@ class Campaign extends Model
             'scheduled_at' => 'datetime',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
+            'uses_ai_personalization' => 'boolean',
         ];
     }
 
@@ -96,5 +98,15 @@ class Campaign extends Model
     public function events(): HasMany
     {
         return $this->hasMany(CampaignEvent::class);
+    }
+
+    public function aiGenerationJobs(): HasMany
+    {
+        return $this->hasMany(AiGenerationJob::class);
+    }
+
+    public function emailDrafts(): HasMany
+    {
+        return $this->hasMany(CampaignEmailDraft::class);
     }
 }

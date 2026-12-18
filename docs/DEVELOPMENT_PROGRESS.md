@@ -9,4 +9,10 @@
 
 ## Next Steps
 - Configure your local MySQL password in `backend/.env` and run `php artisan migrate --seed`.
-- Start Redis & Horizon in WSL2 Ubuntu and run `php artisan serve` + `npm run dev` in Windows PowerShell.
+- Start Redis and a queue worker. Horizon in WSL2 is optional. On Windows, `php artisan queue:work redis --sleep=1 --tries=3 --timeout=200` is enough.
+- Run `php artisan serve` and `npm run dev`.
+
+## AI personalised drafts
+- Added provider-independent DeepSeek and optional Gemini clients, Firecrawl and optional SearXNG research, per-contact drafts, human approval, and sending through the existing Amazon SES job.
+- Configuration and the Firecrawl connection test live under AI Settings. Setup steps are in `docs/AI_EMAIL_GENERATION.md`.
+- Generation stays on the Redis queue. One failed contact does not stop the campaign, and unapproved drafts are not sent.

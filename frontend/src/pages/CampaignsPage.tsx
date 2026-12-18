@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
-import { Plus, Play, Pause, XCircle, Eye, X, Send, CheckCircle2, MailOpen, MousePointerClick, AlertTriangle, UserMinus } from 'lucide-react';
+import { Plus, Play, Pause, XCircle, Eye, X, Send, CheckCircle2, MailOpen, MousePointerClick, AlertTriangle, UserMinus, Sparkles } from 'lucide-react';
 
 const formatRate = (value: number | undefined) => `${Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`;
 
@@ -17,6 +18,12 @@ export const CampaignsPage: React.FC = () => {
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
   const [subject, setSubject] = useState('');
   const [htmlContent, setHtmlContent] = useState('<p>Hi {{first_name}},</p><p>We would love to connect with {{company}}.</p>');
+  const [aiEnabled, setAiEnabled] = useState(false);
+  const [researchDepth, setResearchDepth] = useState('standard');
+  const [tone, setTone] = useState('professional');
+  const [length, setLength] = useState('medium');
+  const [instructions, setInstructions] = useState('');
+  const navigate = useNavigate();
 
   const { data: campaigns } = useQuery({
     queryKey: ['campaigns'],
@@ -48,14 +55,25 @@ export const CampaignsPage: React.FC = () => {
 
   const createMutation = useMutation({
     mutationFn: (payload: any) => api.post('/campaigns', payload),
-    onSuccess: () => {
+    onSuccess: (response) => {
       toast.success('Campaign created as draft');
+      const id = response.data?.data?.id;
       setShowWizard(false);
       setName('');
       setSubject('');
       setTemplateId('');
       setSelectedGroupIds([]);
       qc.invalidateQueries({ queryKey: ['campaigns'] });
+      if (aiEnabled && id) {
+        navigate(`/campaigns/${id}/ai`, {
+          state: {
+            researchDepth,
+            tone,
+            length,
+            instructions,
+          },
+        });
+      }
     },
     onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to create campaign'),
   });
@@ -197,6 +215,54 @@ export const CampaignsPage: React.FC = () => {
 
           <input required placeholder="Subject Line *" value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm" />
           <textarea rows={5} value={htmlContent} onChange={(e) => setHtmlContent(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-mono" />
+
+          <div className="rounded-lg border border-slate-200 p-4 space-y-3">
+            <label className="flex items-start gap-3 text-sm text-slate-800">
+              <input type="checkbox" className="mt-1" checked={aiEnabled} onChange={(e) => setAiEnabled(e.target.checked)} />
+              <span>
+                <span className="font-medium">Generate personalised emails using AI</span>
+                <span className="block text-xs text-slate-500">Each contact gets a separate draft from company research. Nothing is sent until you approve it. Human approval stays on.</span>
+              </span>
+            </label>
+            {aiEnabled && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <label className="text-xs text-slate-600 space-y-1">
+                  <span className="font-medium">Research depth</span>
+                  <select value={researchDepth} onChange={(e) => setResearchDepth(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm">
+                    <option value="basic">Basic: website and about page</option>
+                    <option value="standard">Standard: services, products, and public pages</option>
+                    <option value="deep">Deep: broader public information</option>
+                  </select>
+                </label>
+                <label className="text-xs text-slate-600 space-y-1">
+                  <span className="font-medium">Email tone</span>
+                  <select value={tone} onChange={(e) => setTone(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm">
+                    <option value="professional">Professional and conversational</option>
+                    <option value="friendly">Friendly and approachable</option>
+                    <option value="direct">Short and direct</option>
+                    <option value="custom">Custom instructions</option>
+                  </select>
+                </label>
+                <label className="text-xs text-slate-600 space-y-1">
+                  <span className="font-medium">Email length</span>
+                  <select value={length} onChange={(e) => setLength(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm">
+                    <option value="short">Short</option>
+                    <option value="medium">Medium</option>
+                    <option value="detailed">Detailed</option>
+                  </select>
+                </label>
+                <textarea
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  rows={3}
+                  placeholder="Campaign instructions, for example: introduce our software services and avoid sounding promotional."
+                  className="md:col-span-3 w-full px-3 py-2 border border-slate-300 rounded-md text-sm"
+                />
+                <p className="md:col-span-3 text-xs text-slate-500">Saving the campaign does not start research. You will choose Generate on the next screen. Selected groups: {selectedGroupIds.length === 0 ? 'all eligible contacts' : selectedGroupIds.length}.</p>
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setShowWizard(false)} className="px-4 py-2 text-sm text-slate-600">Cancel</button>
             <button type="submit" className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md">Save Draft</button>
@@ -236,6 +302,9 @@ export const CampaignsPage: React.FC = () => {
                       <button onClick={() => setSelectedCampaignId(c.id)} title="View details" className="p-1.5 text-slate-600 hover:bg-slate-100 rounded">
                         <Eye className="w-4 h-4" />
                       </button>
+                      <Link to={`/campaigns/${c.id}/ai`} title="AI drafts" className="inline-flex p-1.5 text-blue-600 hover:bg-blue-50 rounded">
+                        <Sparkles className="w-4 h-4" />
+                      </Link>
                       {c.status === 'draft' && (
                         <button onClick={() => launchMutation.mutate(c.id)} title="Launch" className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded">
                           <Play className="w-4 h-4" />

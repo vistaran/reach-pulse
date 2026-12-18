@@ -12,6 +12,9 @@ class CampaignRecipient extends Model
         'campaign_id',
         'contact_id',
         'email',
+        'subject_override',
+        'html_override',
+        'ai_draft_id',
         'ses_message_id',
         'tracking_token',
         'status',
@@ -54,5 +57,10 @@ class CampaignRecipient extends Model
     public function contact(): BelongsTo
     {
         return $this->belongsTo(Contact::class);
+    }
+
+    public function aiDraft(): BelongsTo
+    {
+        return $this->belongsTo(CampaignEmailDraft::class, 'ai_draft_id');
     }
 }

@@ -4,6 +4,7 @@ namespace App\Services\Campaign;
 
 use App\Jobs\SendCampaignEmailJob;
 use App\Models\Campaign;
+use App\Models\CampaignEmailDraft;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
 use App\Models\ContactGroup;
@@ -39,9 +40,19 @@ class CampaignSendingService
             $warnings[] = 'Marketing campaign should include {{unsubscribe_url}}. A compliance footer will be appended automatically.';
         }
 
-        $recipientCount = $this->resolveEligibleContactsQuery($campaign)->count();
-        if ($recipientCount === 0) {
-            $errors[] = 'No eligible, non-suppressed recipients found for this campaign.';
+        if ($campaign->uses_ai_personalization) {
+            $recipientCount = CampaignEmailDraft::query()
+                ->where('campaign_id', $campaign->id)
+                ->where('status', 'approved')
+                ->count();
+            if ($recipientCount === 0) {
+                $errors[] = 'No approved AI drafts are waiting to send.';
+            }
+        } else {
+            $recipientCount = $this->resolveEligibleContactsQuery($campaign)->count();
+            if ($recipientCount === 0) {
+                $errors[] = 'No eligible, non-suppressed recipients found for this campaign.';
+            }
         }
 
         if ($sesAccount && ($sesAccount->sent_last_24_hours + $recipientCount) > $sesAccount->daily_quota) {
@@ -107,6 +118,12 @@ class CampaignSendingService
      */
     public function launch(Campaign $campaign): void
     {
+        if ($campaign->uses_ai_personalization) {
+            app(ApprovedDraftDispatchService::class)->queueApproved($campaign);
+
+            return;
+        }
+
         $shouldDispatch = false;
 
         DB::transaction(function () use ($campaign, &$shouldDispatch) {

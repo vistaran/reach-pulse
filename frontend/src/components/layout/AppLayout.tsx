@@ -81,18 +81,32 @@ export const AppLayout: React.FC = () => {
           })}
 
           {user?.role === 'super_admin' && (
-            <Link
-              to="/settings/ses"
-              onClick={() => setSidebarOpen(false)}
-              className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
-                location.pathname.startsWith('/settings')
-                  ? 'bg-blue-50 text-blue-700'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
-            >
-              <Settings className="w-4 h-4" />
-              AWS SES Settings
-            </Link>
+            <>
+              <Link
+                to="/settings/ses"
+                onClick={() => setSidebarOpen(false)}
+                className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                  location.pathname.startsWith('/settings/ses')
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+                AWS SES Settings
+              </Link>
+              <Link
+                to="/settings/ai"
+                onClick={() => setSidebarOpen(false)}
+                className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+                  location.pathname.startsWith('/settings/ai')
+                    ? 'bg-blue-50 text-blue-700'
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+                AI Settings
+              </Link>
+            </>
           )}
         </nav>
 

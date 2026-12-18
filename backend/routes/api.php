@@ -1,6 +1,9 @@
 <?php
 
 use App\Http\Controllers\Api\AgentContactController;
+use App\Http\Controllers\Api\AiGenerationController;
+use App\Http\Controllers\Api\AiSettingsController;
+use App\Http\Controllers\Api\CampaignEmailDraftController;
 use App\Http\Controllers\Api\AgentTrackingController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CampaignController;
@@ -38,6 +41,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/auth/change-password', [AuthController::class, 'changePassword']);
 
     Route::get('/dashboard', [DashboardController::class, 'index']);
+    Route::get('/ai/options', [AiSettingsController::class, 'options']);
 
     // Sender Identities
     Route::get('/senders', [SenderIdentityController::class, 'index']);
@@ -74,6 +78,17 @@ Route::middleware(['auth:sanctum'])->group(function () {
     Route::post('/campaigns/{campaign}/pause', [CampaignController::class, 'pause']);
     Route::post('/campaigns/{campaign}/cancel', [CampaignController::class, 'cancel']);
     Route::get('/campaigns/{campaign}/analytics', [CampaignController::class, 'analytics']);
+    Route::get('/campaigns/{campaign}/ai-generation', [AiGenerationController::class, 'show']);
+    Route::post('/campaigns/{campaign}/ai-generation', [AiGenerationController::class, 'store'])->middleware('throttle:10,1');
+    Route::post('/campaigns/{campaign}/ai-generation/retry-failed', [AiGenerationController::class, 'retryFailed'])->middleware('throttle:20,1');
+    Route::get('/campaigns/{campaign}/email-drafts', [CampaignEmailDraftController::class, 'index']);
+    Route::post('/campaigns/{campaign}/email-drafts/bulk-approve', [CampaignEmailDraftController::class, 'bulkApprove'])->middleware('throttle:10,1');
+    Route::get('/campaign-email-drafts/{draft}', [CampaignEmailDraftController::class, 'show']);
+    Route::put('/campaign-email-drafts/{draft}', [CampaignEmailDraftController::class, 'update']);
+    Route::post('/campaign-email-drafts/{draft}/approve', [CampaignEmailDraftController::class, 'approve'])->middleware('throttle:30,1');
+    Route::post('/campaign-email-drafts/{draft}/reject', [CampaignEmailDraftController::class, 'reject']);
+    Route::post('/campaign-email-drafts/{draft}/skip', [CampaignEmailDraftController::class, 'skip']);
+    Route::post('/campaign-email-drafts/{draft}/regenerate', [CampaignEmailDraftController::class, 'regenerate'])->middleware('throttle:20,1');
 
     // Suppressions
     Route::get('/suppressions', [SuppressionController::class, 'index']);
@@ -90,5 +105,8 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::get('/settings/ses', [SesSettingsController::class, 'index']);
         Route::put('/settings/ses/{awsSesAccount}', [SesSettingsController::class, 'update']);
         Route::post('/settings/ses/{awsSesAccount}/sync', [SesSettingsController::class, 'syncQuota']);
+        Route::get('/settings/ai', [AiSettingsController::class, 'show']);
+        Route::put('/settings/ai', [AiSettingsController::class, 'update']);
+        Route::post('/settings/ai/test-firecrawl', [AiSettingsController::class, 'testFirecrawl'])->middleware('throttle:10,1');
     });
 });
