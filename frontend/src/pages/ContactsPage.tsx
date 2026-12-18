@@ -3,12 +3,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
-import { Plus, Upload, Search, Trash2 } from 'lucide-react';
+import { Plus, Upload, Search, Trash2, Pencil } from 'lucide-react';
 
 export const ContactsPage: React.FC = () => {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [showAdd, setShowAdd] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [email, setEmail] = useState('');
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
@@ -26,20 +27,27 @@ export const ContactsPage: React.FC = () => {
     queryFn: async () => (await api.get('/groups')).data.data,
   });
 
+  const resetForm = () => {
+    setShowAdd(false);
+    setEditingId(null);
+    setEmail('');
+    setFirstName('');
+    setLastName('');
+    setCompany('');
+    setSelectedGroupId('');
+  };
+
   const createMutation = useMutation({
-    mutationFn: (payload: any) => api.post('/contacts', payload),
+    mutationFn: (payload: any) => editingId
+      ? api.put(`/contacts/${editingId}`, payload)
+      : api.post('/contacts', payload),
     onSuccess: () => {
-      toast.success('Contact added');
-      setShowAdd(false);
-      setEmail('');
-      setFirstName('');
-      setLastName('');
-      setCompany('');
-      setSelectedGroupId('');
+      toast.success(editingId ? 'Contact updated' : 'Contact added');
+      resetForm();
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to add contact'),
+    onError: (err: any) => toast.error(err.response?.data?.errors?.email?.[0] || err.response?.data?.message || 'Could not save contact'),
   });
 
   const deleteMutation = useMutation({
@@ -86,7 +94,14 @@ export const ContactsPage: React.FC = () => {
             <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
           </label>
           <button
-            onClick={() => setShowAdd(!showAdd)}
+            onClick={() => {
+              if (showAdd && !editingId) {
+                resetForm();
+                return;
+              }
+              resetForm();
+              setShowAdd(true);
+            }}
             className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md"
           >
             <Plus className="w-4 h-4" />
@@ -119,6 +134,7 @@ export const ContactsPage: React.FC = () => {
           }}
           className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm grid grid-cols-1 md:grid-cols-5 gap-4"
         >
+          <h2 className="md:col-span-5 text-sm font-semibold text-slate-900">{editingId ? 'Edit contact' : 'Add contact'}</h2>
           <input required type="email" placeholder="Email *" value={email} onChange={(e) => setEmail(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-md text-sm" />
           <input placeholder="First Name" value={firstName} onChange={(e) => setFirstName(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-md text-sm" />
           <input placeholder="Last Name" value={lastName} onChange={(e) => setLastName(e.target.value)} className="px-3 py-2 border border-slate-300 rounded-md text-sm" />
@@ -130,8 +146,8 @@ export const ContactsPage: React.FC = () => {
             ))}
           </select>
           <div className="md:col-span-5 flex justify-end gap-2">
-            <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 text-sm text-slate-600">Cancel</button>
-            <button type="submit" className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md">Save Contact</button>
+            <button type="button" onClick={resetForm} className="px-4 py-2 text-sm text-slate-600">Cancel</button>
+            <button type="submit" className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md">{editingId ? 'Update contact' : 'Save Contact'}</button>
           </div>
         </form>
       )}
@@ -182,8 +198,23 @@ export const ContactsPage: React.FC = () => {
                       </div>
                     </td>
                     <td className="px-6 py-3"><StatusBadge status={c.status} /></td>
-                    <td className="px-6 py-3 text-right">
-                      <button onClick={() => deleteMutation.mutate(c.id)} className="p-1.5 text-slate-400 hover:text-red-600">
+                    <td className="px-6 py-3 text-right space-x-1">
+                      <button
+                        onClick={() => {
+                          setEditingId(c.id);
+                          setEmail(c.email || '');
+                          setFirstName(c.first_name || '');
+                          setLastName(c.last_name || '');
+                          setCompany(c.company || '');
+                          setSelectedGroupId(c.groups?.[0]?.id ? String(c.groups[0].id) : '');
+                          setShowAdd(true);
+                        }}
+                        title="Edit contact"
+                        className="p-1.5 text-slate-400 hover:text-blue-600"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                      <button onClick={() => deleteMutation.mutate(c.id)} title="Delete contact" className="p-1.5 text-slate-400 hover:text-red-600">
                         <Trash2 className="w-4 h-4" />
                       </button>
                     </td>
