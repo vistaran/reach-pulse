@@ -5,10 +5,16 @@ import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
 import { RefreshCw } from 'lucide-react';
 
+function formatCount(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toLocaleString() : '—';
+}
+
 export const SesSettingsPage: React.FC = () => {
   const qc = useQueryClient();
 
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['ses-settings'],
     queryFn: async () => (await api.get('/settings/ses')).data,
   });
@@ -27,6 +33,19 @@ export const SesSettingsPage: React.FC = () => {
         <h1 className="text-2xl font-semibold text-slate-900">AWS SES Settings</h1>
         <p className="text-sm text-slate-500">Centralized Amazon SES v2 account configuration</p>
       </div>
+
+      {isError && (
+        <div className="bg-white p-6 rounded-xl border border-slate-200 text-sm text-slate-600">
+          <p>SES settings could not be loaded.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="mt-3 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md"
+          >
+            Try again
+          </button>
+        </div>
+      )}
 
       {data?.mock_mode && (
         <div className="p-4 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900">
@@ -66,7 +85,7 @@ export const SesSettingsPage: React.FC = () => {
               </div>
               <div>
                 <span className="text-slate-500 block text-xs">Daily Quota</span>
-                <span className="font-semibold text-slate-900">{acc.daily_quota.toLocaleString()}</span>
+                <span className="font-semibold text-slate-900">{formatCount(acc.daily_quota)}</span>
               </div>
               <div>
                 <span className="text-slate-500 block text-xs">Max Send Rate</span>
