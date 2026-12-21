@@ -98,8 +98,6 @@ class SendCampaignEmailJob implements ShouldQueue
             return;
         }
 
-        $campaign->increment('attempted_count');
-
         $result = $sesService->sendEmail(
             account: $sesAccount,
             fromEmail: $sender->email,
@@ -114,6 +112,8 @@ class SendCampaignEmailJob implements ShouldQueue
         );
 
         if ($result['success']) {
+            $campaign->increment('attempted_count');
+
             $recipient->update([
                 'status' => 'sent',
                 'ses_message_id' => $result['message_id'],
@@ -136,6 +136,8 @@ class SendCampaignEmailJob implements ShouldQueue
                 $this->release($this->backoff[$this->attempts() - 1] ?? 60);
                 return;
             }
+
+            $campaign->increment('attempted_count');
 
             $recipient->update([
                 'status' => 'failed',
