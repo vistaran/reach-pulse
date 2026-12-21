@@ -10,6 +10,7 @@ export const GroupsPage: React.FC = () => {
   const [description, setDescription] = useState('');
   const [activeGroup, setActiveGroup] = useState<any>(null);
   const [selectedContactId, setSelectedContactId] = useState('');
+  const [memberSearch, setMemberSearch] = useState('');
 
   const { data } = useQuery({
     queryKey: ['groups'],
@@ -17,8 +18,8 @@ export const GroupsPage: React.FC = () => {
   });
 
   const { data: allContacts } = useQuery({
-    queryKey: ['contacts-all'],
-    queryFn: async () => (await api.get('/contacts')).data.data,
+    queryKey: ['contacts-picker', memberSearch],
+    queryFn: async () => (await api.get('/contacts', { params: { search: memberSearch } })).data.data,
     enabled: !!activeGroup,
   });
 
@@ -119,7 +120,11 @@ export const GroupsPage: React.FC = () => {
                 {g.contacts_count ?? 0} contacts
               </div>
               <button
-                onClick={() => setActiveGroup(g)}
+                onClick={() => {
+                  setMemberSearch('');
+                  setSelectedContactId('');
+                  setActiveGroup(g);
+                }}
                 className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-blue-600"
               >
                 <UserPlus className="w-3.5 h-3.5" />
@@ -149,8 +154,18 @@ export const GroupsPage: React.FC = () => {
                 if (!selectedContactId) return;
                 addMemberMutation.mutate({ groupId: activeGroup.id, contactId: Number(selectedContactId) });
               }}
-              className="flex gap-2"
+              className="flex flex-col gap-2"
             >
+              <input
+                value={memberSearch}
+                onChange={(e) => {
+                  setMemberSearch(e.target.value);
+                  setSelectedContactId('');
+                }}
+                placeholder="Search contacts to add..."
+                className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm"
+              />
+              <div className="flex gap-2">
               <select
                 value={selectedContactId}
                 onChange={(e) => setSelectedContactId(e.target.value)}
@@ -166,6 +181,7 @@ export const GroupsPage: React.FC = () => {
               <button type="submit" className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-md">
                 Add
               </button>
+              </div>
             </form>
 
             <div className="max-h-64 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-lg">

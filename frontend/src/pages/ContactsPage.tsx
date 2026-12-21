@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import React, { useRef, useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
@@ -15,10 +15,13 @@ export const ContactsPage: React.FC = () => {
   const [company, setCompany] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [importReport, setImportReport] = useState<any>(null);
+  const [page, setPage] = useState(1);
+  const csvInputRef = useRef<HTMLInputElement>(null);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['contacts', search],
-    queryFn: async () => (await api.get(`/contacts?search=${encodeURIComponent(search)}`)).data,
+  const { data, isLoading, isError, refetch } = useQuery({
+    queryKey: ['contacts', search, page],
+    queryFn: async () => (await api.get('/contacts', { params: { search, page } })).data,
+    placeholderData: keepPreviousData,
   });
 
   const { data: groups } = useQuery({
@@ -69,6 +72,10 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['groups'] });
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'CSV import failed');
+    } finally {
+      if (csvInputRef.current) {
+        csvInputRef.current.value = '';
+      }
     }
   };
 
@@ -83,7 +90,7 @@ export const ContactsPage: React.FC = () => {
           <label className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-md cursor-pointer">
             <Upload className="w-4 h-4" />
             Import CSV
-            <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
+            <input ref={csvInputRef} type="file" accept=".csv,text/csv" onChange={handleCsvUpload} className="hidden" />
           </label>
           <button
             onClick={() => setShowAdd(!showAdd)}
@@ -140,7 +147,10 @@ export const ContactsPage: React.FC = () => {
         <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
         <input
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => {
+            setSearch(e.target.value);
+            setPage(1);
+          }}
           placeholder="Search contacts..."
           className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-md text-sm"
         />
@@ -162,6 +172,15 @@ export const ContactsPage: React.FC = () => {
             <tbody className="divide-y divide-slate-200">
               {isLoading ? (
                 <tr><td colSpan={6} className="px-6 py-8 text-center text-slate-400">Loading...</td></tr>
+              ) : isError ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
+                    Could not load contacts.{' '}
+                    <button type="button" onClick={() => refetch()} className="text-blue-600 hover:underline">
+                      Retry
+                    </button>
+                  </td>
+                </tr>
               ) : data?.data?.length > 0 ? (
                 data.data.map((c: any) => (
                   <tr key={c.id} className="hover:bg-slate-50">
@@ -195,6 +214,34 @@ export const ContactsPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+        {typeof data?.total === 'number' && data.total > 0 && (
+          <div className="flex items-center justify-between gap-3 border-t border-slate-200 px-6 py-3 text-sm">
+            <span className="text-slate-500">
+              {data.from}–{data.to} of {data.total}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                disabled={page <= 1}
+                className="px-3 py-1.5 rounded-md border border-slate-300 text-slate-700 disabled:opacity-40"
+              >
+                Previous
+              </button>
+              <span className="text-slate-500">
+                Page {data.current_page} of {data.last_page}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((current) => current + 1)}
+                disabled={page >= data.last_page}
+                className="px-3 py-1.5 rounded-md border border-slate-300 text-slate-700 disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
