@@ -74,6 +74,9 @@ class ContactGroupController extends Controller
     public function removeContact(Request $request, ContactGroup $contactGroup, Contact $contact): JsonResponse
     {
         $this->authorizeGroup($request, $contactGroup);
+        if (!$request->user()->canManageRecord((int) $contact->owner_id)) {
+            abort(403, 'Forbidden. You do not have access to this contact.');
+        }
         $contactGroup->contacts()->detach($contact->id);
 
         return response()->json([

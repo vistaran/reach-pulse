@@ -135,7 +135,8 @@ class SesWebhookController extends Controller
                     'suppressed_at' => now(),
                 ]
             );
-            Contact::where('email', $recipient->email)->update(['status' => 'bounced']);
+            Contact::whereRaw('LOWER(email) = ?', [strtolower(trim((string) $recipient->email))])
+                ->update(['status' => 'bounced']);
         }
 
         CampaignEvent::create([
@@ -172,7 +173,8 @@ class SesWebhookController extends Controller
                 'suppressed_at' => now(),
             ]
         );
-        Contact::where('email', $recipient->email)->update(['status' => 'complained']);
+        Contact::whereRaw('LOWER(email) = ?', [strtolower(trim((string) $recipient->email))])
+            ->update(['status' => 'complained']);
 
         DeliverabilityAlert::create([
             'campaign_id' => $campaign->id,
