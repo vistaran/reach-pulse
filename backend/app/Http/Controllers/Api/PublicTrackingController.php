@@ -63,6 +63,7 @@ class PublicTrackingController extends Controller
         }
 
         if (!$recipient->unsubscribed_at) {
+            $email = strtolower(trim((string) $recipient->email));
             $recipient->update(['unsubscribed_at' => now()]);
             $recipient->campaign?->increment('unsubscribe_count');
             $recipient->contact?->update([
@@ -71,7 +72,7 @@ class PublicTrackingController extends Controller
             ]);
 
             Suppression::updateOrCreate(
-                ['email' => $recipient->email],
+                ['email' => $email],
                 [
                     'reason' => 'unsubscribe',
                     'source_campaign_id' => $recipient->campaign_id,
@@ -84,7 +85,7 @@ class PublicTrackingController extends Controller
             UnsubscribeRequest::create([
                 'contact_id' => $recipient->contact_id,
                 'campaign_id' => $recipient->campaign_id,
-                'email' => $recipient->email,
+                'email' => $email,
                 'method' => $request->isMethod('post') ? 'one_click_rfc8058' : 'link',
                 'ip_address' => $request->ip(),
                 'user_agent' => $request->userAgent(),
