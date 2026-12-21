@@ -246,4 +246,38 @@ class CampaignAndSuppressionTest extends TestCase
         $this->assertSame('queued', CampaignRecipient::where('campaign_id', $campaign->id)->value('status'));
         $this->assertSame(0, (int) $sender->fresh()->daily_sent);
     }
+
+    public function test_suppression_list_is_searchable_and_paginated(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $admin = User::where('email', 'admin@vistaran.com')->first();
+
+        Suppression::create([
+            'email' => 'find-me@example.com',
+            'reason' => 'manual',
+            'status' => 'active',
+        ]);
+
+        for ($i = 0; $i < 25; $i++) {
+            Suppression::create([
+                'email' => "bulk{$i}@example.com",
+                'reason' => 'manual',
+                'status' => 'active',
+            ]);
+        }
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/suppressions?page=2')
+            ->assertOk()
+            ->assertJsonPath('per_page', 25)
+            ->assertJsonPath('current_page', 2)
+            ->assertJsonPath('total', 26)
+            ->assertJsonCount(1, 'data');
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/suppressions?search=find-me')
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.email', 'find-me@example.com');
+    }
 }

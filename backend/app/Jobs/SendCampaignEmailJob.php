@@ -49,6 +49,8 @@ class SendCampaignEmailJob implements ShouldQueue
 
         if (Suppression::isSuppressed($recipient->email)) {
             $recipient->update(['status' => 'skipped']);
+            $this->maybeCompleteCampaign($campaign);
+
             return;
         }
 
@@ -58,6 +60,12 @@ class SendCampaignEmailJob implements ShouldQueue
 
         $sender = $campaign->senderIdentity;
         if (!$sender || !$sender->awsSesAccount) {
+            $recipient->update([
+                'status' => 'failed',
+                'bounce_reason' => 'Sender identity or AWS SES account is missing.',
+            ]);
+            $this->maybeCompleteCampaign($campaign);
+
             return;
         }
         $sesAccount = $sender->awsSesAccount;
@@ -137,9 +145,19 @@ class SendCampaignEmailJob implements ShouldQueue
             ]);
         }
 
+        $this->maybeCompleteCampaign($campaign);
+    }
+
+    /**
+     * Mark the campaign completed once nothing is left queued.
+     * Skipped or failed recipients must still reach this check, including
+     * while the campaign is still queued and no message was sent.
+     */
+    private function maybeCompleteCampaign(Campaign $campaign): void
+    {
         DB::transaction(function () use ($campaign) {
             $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
-            if (!$locked || $locked->status !== 'sending') {
+            if (!$locked || !in_array($locked->status, ['queued', 'sending'], true)) {
                 return;
             }
 

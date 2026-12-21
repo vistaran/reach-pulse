@@ -196,6 +196,10 @@ class SesWebhookController extends Controller
 
     protected function handleReject(Campaign $campaign, CampaignRecipient $recipient, string $messageId, array $reject): void
     {
+        if ($recipient->status === 'rejected') {
+            return;
+        }
+
         $recipient->update([
             'status' => 'rejected',
             'bounce_reason' => $reject['reason'] ?? 'Rejected by SES',
