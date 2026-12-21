@@ -107,6 +107,12 @@ class CampaignController extends Controller
     {
         $this->authorizeCampaign($request, $campaign);
 
+        if (!in_array($campaign->status, ['draft', 'scheduled', 'paused'], true)) {
+            return response()->json([
+                'message' => 'Only draft, scheduled, or paused campaigns can be launched.',
+            ], 422);
+        }
+
         $validation = $service->validateForLaunch($campaign);
         if (!$validation['valid']) {
             return response()->json([
@@ -126,6 +132,13 @@ class CampaignController extends Controller
     public function pause(Request $request, Campaign $campaign): JsonResponse
     {
         $this->authorizeCampaign($request, $campaign);
+
+        if (!in_array($campaign->status, ['queued', 'sending'], true)) {
+            return response()->json([
+                'message' => 'Only queued or sending campaigns can be paused.',
+            ], 422);
+        }
+
         $campaign->update(['status' => 'paused', 'pause_reason' => 'Paused by user']);
         return response()->json(['data' => $campaign->fresh()]);
     }
@@ -133,6 +146,13 @@ class CampaignController extends Controller
     public function cancel(Request $request, Campaign $campaign): JsonResponse
     {
         $this->authorizeCampaign($request, $campaign);
+
+        if (in_array($campaign->status, ['completed', 'cancelled'], true)) {
+            return response()->json([
+                'message' => 'Completed or cancelled campaigns cannot be cancelled again.',
+            ], 422);
+        }
+
         $campaign->update(['status' => 'cancelled']);
         return response()->json(['data' => $campaign->fresh()]);
     }
