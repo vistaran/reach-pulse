@@ -18,7 +18,8 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $user = \App\Models\User::with('role')->where('email', $credentials['email'])->first();
+        $email = strtolower(trim($credentials['email']));
+        $user = \App\Models\User::with('role')->whereRaw('LOWER(email) = ?', [$email])->first();
 
         if (!$user || !Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages([
