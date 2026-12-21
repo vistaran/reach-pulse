@@ -48,6 +48,20 @@ class PublicTrackingController extends Controller
             return response()->json(['message' => 'Invalid unsubscribe token.'], 404);
         }
 
+        if ($request->isMethod('get') && !$recipient->unsubscribed_at) {
+            $action = e('/api/public/unsubscribe/' . $token);
+
+            return response(
+                '<html><body style="font-family:sans-serif;text-align:center;padding:48px;">'
+                . '<h2>Confirm unsubscribe</h2>'
+                . '<p>Click the button below to stop marketing emails from us.</p>'
+                . '<form method="post" action="' . $action . '">'
+                . '<button type="submit" style="padding:10px 18px;font-size:16px;">Unsubscribe</button>'
+                . '</form></body></html>',
+                200
+            )->header('Content-Type', 'text/html');
+        }
+
         if (!$recipient->unsubscribed_at) {
             $recipient->update(['unsubscribed_at' => now()]);
             $recipient->campaign?->increment('unsubscribe_count');
