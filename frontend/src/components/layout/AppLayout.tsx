@@ -35,6 +35,15 @@ export const AppLayout: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 flex">
       {/* Sidebar */}
+      {sidebarOpen && (
+        <button
+          type="button"
+          aria-label="Close navigation"
+          className="fixed inset-0 z-30 bg-slate-900/40 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
       <aside
         className={`fixed inset-y-0 left-0 z-40 w-64 bg-white border-r border-slate-200 transform transition-transform duration-200 lg:static lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
@@ -48,6 +57,8 @@ export const AppLayout: React.FC = () => {
             <span className="font-semibold text-slate-900 tracking-tight truncate">Vistaran Reach Pulse</span>
           </div>
           <button
+            type="button"
+            aria-label="Close navigation"
             onClick={() => setSidebarOpen(false)}
             className="lg:hidden text-slate-500 hover:text-slate-700"
           >
@@ -117,6 +128,8 @@ export const AppLayout: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0">
         <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 lg:px-8">
           <button
+            type="button"
+            aria-label="Open navigation"
             onClick={() => setSidebarOpen(true)}
             className="lg:hidden p-2 text-slate-500 hover:text-slate-700"
           >
