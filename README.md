@@ -215,7 +215,7 @@ Campaign sending also needs Redis plus a queue worker and the scheduler. Full st
 | --- | --- | --- |
 | Super Admin | `admin@vistaran.com` | `Admin@123456` |
 | Manager | `manager@vistaran.com` | `Manager@123456` |
-| Employee | `vandanaba@vistaran.com` | `Employee@123456` |
+| Employee | `employee@vistaran.com` | `Employee@123456` |
 
 These accounts are created by `php artisan migrate --seed` for local development. Rotate them before any shared deployment.
 

@@ -22,7 +22,7 @@ class CampaignAndSuppressionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
         $activeContact = Contact::create([
@@ -93,7 +93,7 @@ class CampaignAndSuppressionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $other = User::where('email', 'sales.rep@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'sales@vistaran.com')->first();
 
@@ -131,7 +131,7 @@ class CampaignAndSuppressionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $other = User::where('email', 'sales.rep@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
@@ -175,7 +175,7 @@ class CampaignAndSuppressionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $contact = Contact::create([
             'owner_id' => $employee->id,
             'email' => 'restored@example.com',
@@ -208,7 +208,7 @@ class CampaignAndSuppressionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
         Contact::create([

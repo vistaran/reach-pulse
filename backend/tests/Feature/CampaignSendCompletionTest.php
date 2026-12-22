@@ -75,7 +75,7 @@ class CampaignSendCompletionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->firstOrFail();
+        $employee = User::where('email', 'employee@vistaran.com')->firstOrFail();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->firstOrFail();
 
         $contact = Contact::create([

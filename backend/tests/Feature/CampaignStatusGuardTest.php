@@ -17,7 +17,7 @@ class CampaignStatusGuardTest extends TestCase
     public function test_pause_and_cancel_reject_invalid_campaign_states(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
         $draft = $this->makeCampaign($employee->id, $sender->id, 'draft');
@@ -41,7 +41,7 @@ class CampaignStatusGuardTest extends TestCase
     public function test_cancelled_campaign_cannot_be_relaunched(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
         Contact::create([
