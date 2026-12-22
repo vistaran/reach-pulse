@@ -48,7 +48,22 @@ class PublicTrackingController extends Controller
             return response()->json(['message' => 'Invalid unsubscribe token.'], 404);
         }
 
+        if ($request->isMethod('get') && !$recipient->unsubscribed_at) {
+            $action = e('/api/public/unsubscribe/' . $token);
+
+            return response(
+                '<html><body style="font-family:sans-serif;text-align:center;padding:48px;">'
+                . '<h2>Confirm unsubscribe</h2>'
+                . '<p>Click the button below to stop marketing emails from us.</p>'
+                . '<form method="post" action="' . $action . '">'
+                . '<button type="submit" style="padding:10px 18px;font-size:16px;">Unsubscribe</button>'
+                . '</form></body></html>',
+                200
+            )->header('Content-Type', 'text/html');
+        }
+
         if (!$recipient->unsubscribed_at) {
+            $email = strtolower(trim((string) $recipient->email));
             $recipient->update(['unsubscribed_at' => now()]);
             $recipient->campaign?->increment('unsubscribe_count');
             $recipient->contact?->update([
@@ -57,7 +72,7 @@ class PublicTrackingController extends Controller
             ]);
 
             Suppression::updateOrCreate(
-                ['email' => $recipient->email],
+                ['email' => $email],
                 [
                     'reason' => 'unsubscribe',
                     'source_campaign_id' => $recipient->campaign_id,
@@ -70,7 +85,7 @@ class PublicTrackingController extends Controller
             UnsubscribeRequest::create([
                 'contact_id' => $recipient->contact_id,
                 'campaign_id' => $recipient->campaign_id,
-                'email' => $recipient->email,
+                'email' => $email,
                 'method' => $request->isMethod('post') ? 'one_click_rfc8058' : 'link',
                 'ip_address' => $request->ip(),
                 'user_agent' => $request->userAgent(),

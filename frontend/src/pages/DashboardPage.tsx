@@ -11,15 +11,39 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
-import { Send, CheckCircle2, AlertTriangle, MousePointerClick, MailOpen, ShieldAlert } from 'lucide-react';
+import { Send, CheckCircle2, MousePointerClick, MailOpen, ShieldAlert } from 'lucide-react';
+
+function formatCount(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = Number(value);
+  return Number.isFinite(n) ? n.toLocaleString() : '—';
+}
 
 export const DashboardPage: React.FC = () => {
   const [range, setRange] = useState('30d');
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['dashboard', range],
     queryFn: async () => (await api.get(`/dashboard?range=${range}`)).data,
   });
+
+  if (isError) {
+    return (
+      <div className="space-y-4">
+        <h1 className="text-2xl font-semibold text-slate-900">Dashboard</h1>
+        <div className="bg-white p-6 rounded-xl border border-slate-200 text-sm text-slate-600">
+          <p>Dashboard data could not be loaded.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="mt-3 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (
@@ -126,7 +150,7 @@ export const DashboardPage: React.FC = () => {
               <div className="flex justify-between">
                 <span className="text-slate-500">24h Quota</span>
                 <span className="font-medium text-slate-900">
-                  {sesHealth.sent_last_24_hours} / {sesHealth.daily_quota.toLocaleString()}
+                  {formatCount(sesHealth.sent_last_24_hours)} / {formatCount(sesHealth.daily_quota)}
                 </span>
               </div>
               <div className="flex justify-between">
