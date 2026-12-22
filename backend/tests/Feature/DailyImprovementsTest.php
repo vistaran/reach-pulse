@@ -22,18 +22,18 @@ class DailyImprovementsTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $this->postJson('/api/auth/login', [
-            'email' => 'Vandanaba@Vistaran.com',
+            'email' => 'Employee@Vistaran.com',
             'password' => 'Employee@123456',
         ])
             ->assertOk()
-            ->assertJsonPath('user.email', 'vandanaba@vistaran.com');
+            ->assertJsonPath('user.email', 'employee@vistaran.com');
     }
 
     public function test_unsubscribe_stores_a_lowercase_suppression_email(): void
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
         $contact = Contact::create([
@@ -76,7 +76,7 @@ class DailyImprovementsTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $other = User::where('email', 'sales.rep@vistaran.com')->first();
 
         $group = ContactGroup::create([

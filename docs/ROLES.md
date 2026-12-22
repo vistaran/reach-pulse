@@ -44,7 +44,7 @@ Managers and employees can launch a campaign only from a sender assigned to them
 | --- | --- |
 | Super Admin | `admin@vistaran.com` |
 | Manager | `manager@vistaran.com` |
-| Employee | `vandanaba@vistaran.com` |
+| Employee | `employee@vistaran.com` |
 
 User creation, role assignment, and password-reset screens are not part of the current UI. Accounts are created in the database or seeder.
 

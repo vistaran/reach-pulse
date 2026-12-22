@@ -19,7 +19,7 @@ class ScheduledCampaignAndQuotaResetTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->firstOrFail();
+        $employee = User::where('email', 'employee@vistaran.com')->firstOrFail();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->firstOrFail();
 
         $campaign = $this->scheduledCampaign($employee, $sender, now()->subMinute());
@@ -40,7 +40,7 @@ class ScheduledCampaignAndQuotaResetTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->firstOrFail();
+        $employee = User::where('email', 'employee@vistaran.com')->firstOrFail();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->firstOrFail();
 
         Contact::create([
@@ -70,7 +70,7 @@ class ScheduledCampaignAndQuotaResetTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->firstOrFail();
+        $employee = User::where('email', 'employee@vistaran.com')->firstOrFail();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->firstOrFail();
 
         $campaign = Campaign::create([
@@ -95,7 +95,7 @@ class ScheduledCampaignAndQuotaResetTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->firstOrFail();
+        $employee = User::where('email', 'employee@vistaran.com')->firstOrFail();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->firstOrFail();
 
         $campaign = $this->scheduledCampaign($employee, $sender, now()->subMinute());
