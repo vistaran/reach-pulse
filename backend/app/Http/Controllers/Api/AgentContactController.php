@@ -169,6 +169,10 @@ class AgentContactController extends Controller
         $added = [];
         $skipped = [];
         foreach ($contacts as $contact) {
+            if ((int) $contact->owner_id !== (int) $contactGroup->owner_id) {
+                $skipped[] = ['id' => $contact->id, 'email' => $contact->email, 'reason' => 'owner_mismatch'];
+                continue;
+            }
             if (Suppression::isSuppressed($contact->email) || $contact->status !== 'active' || $contact->consent_status !== 'opted_in') {
                 $skipped[] = ['id' => $contact->id, 'email' => $contact->email, 'reason' => 'not_mailable'];
                 continue;

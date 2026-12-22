@@ -99,4 +99,34 @@ class AgentContactTest extends TestCase
 
         $this->assertTrue($extra->groups()->where('contact_groups.id', $group->id)->exists());
     }
+
+    public function test_agent_cannot_add_another_owners_contact_to_a_group(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $owner = User::where('email', 'vandanaba@vistaran.com')->first();
+        $other = User::where('email', 'sales.rep@vistaran.com')->first();
+        $group = ContactGroup::create([
+            'owner_id' => $owner->id,
+            'name' => 'Owner List',
+        ]);
+        $foreign = Contact::create([
+            'owner_id' => $other->id,
+            'email' => 'foreign@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $this->withHeader('X-Api-Key', 'test-agent-key')
+            ->postJson("/api/agent/groups/{$group->id}/contacts", [
+                'contact_ids' => [$foreign->id],
+                'emails' => ['foreign@example.com'],
+            ])
+            ->assertOk()
+            ->assertJsonPath('added', [])
+            ->assertJsonPath('skipped.0.email', 'foreign@example.com')
+            ->assertJsonPath('skipped.0.reason', 'owner_mismatch');
+
+        $this->assertFalse($foreign->groups()->where('contact_groups.id', $group->id)->exists());
+    }
 }
