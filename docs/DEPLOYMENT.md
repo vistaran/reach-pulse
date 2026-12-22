@@ -1,23 +1,31 @@
-# Deployment & Environment Guide
+# Deployment and environment guide
 
-## 1. Local Development (Windows + WSL2 Ubuntu)
-See [README.md](../README.md) for full Windows PowerShell + WSL2 Ubuntu startup instructions without Docker.
+## 1. Local development (Windows + WSL2 Ubuntu)
+
+See [Local setup](LOCAL_SETUP.md) for the full Windows PowerShell + WSL2 startup guide. The short version is in [Quick start](QUICK_START.md).
 
 ### Why `REDIS_CLIENT=predis`?
-Windows PHP builds (including WAMP) often do not ship with the compiled `php_redis.dll` extension. Including `predis/predis` in `composer.json` allows Windows PHP (`php artisan serve`, `php artisan queue:work`, `php artisan schedule:work`) to communicate seamlessly with Redis running in WSL2 Ubuntu over `127.0.0.1:6379`.
+
+Windows PHP builds, including WAMP, often do not ship with `php_redis.dll`. `predis/predis` lets Windows PHP talk to Redis in WSL2 over `127.0.0.1:6379`.
 
 ### Running Horizon in WSL2 Ubuntu
-Laravel Horizon uses PHP's `pcntl` process-control extension, which is Linux-only. Running `php artisan horizon` inside WSL2 Ubuntu against `/mnt/c/wamp64/www/bulk-emails-app/backend` lets you use Horizon natively alongside your Windows MySQL and Windows-hosted Laravel API.
 
-If WSL2 PHP needs to connect to Windows MySQL and `127.0.0.1` is isolated in your WSL2 network mode, set `DB_HOST` in WSL2 or enable mirrored networking (`networkingMode=mirrored` in `%USERPROFILE%\.wslconfig`), or run `php artisan queue:work` directly in Windows PowerShell.
+Laravel Horizon needs the Linux-only `pcntl` extension. Run `php artisan horizon` inside WSL2 against the backend directory.
 
-## 2. Production Deployment (Linux Server)
-1. Provision Ubuntu 22.04/24.04 with Nginx, PHP 8.3-FPM (`pdo_mysql`, `redis`, `pcntl`, `mbstring`, `xml`, `curl`), MySQL 8, Redis 7, and Supervisor.
-2. Build frontend static assets:
+If WSL2 cannot reach Windows MySQL on `127.0.0.1`, set `DB_HOST` for the WSL2 process, enable mirrored networking in `%USERPROFILE%\.wslconfig`, or run `php artisan queue:work` in Windows PowerShell.
+
+## 2. Production deployment (Linux server)
+
+1. Provision Ubuntu 22.04 or 24.04 with Nginx, PHP 8.3-FPM (`pdo_mysql`, `redis`, `pcntl`, `mbstring`, `xml`, `curl`), MySQL 8, Redis 7, and Supervisor.
+
+2. Build frontend assets:
+
    ```bash
    cd frontend && npm ci && npm run build
    ```
+
 3. Install backend dependencies and optimize Laravel:
+
    ```bash
    cd backend
    composer install --no-dev --optimize-autoloader
@@ -25,5 +33,23 @@ If WSL2 PHP needs to connect to Windows MySQL and `127.0.0.1` is isolated in you
    php artisan config:cache
    php artisan route:cache
    ```
-4. Configure Supervisor to keep `php artisan horizon` and `php artisan schedule:work` running continuously.
-5. Set `SES_MOCK_MODE=false`, configure AWS SES v2 credentials/IAM role, and point SNS Event Destinations to `https://your-domain.com/api/webhooks/ses`.
+
+4. Keep `php artisan horizon` and `php artisan schedule:work` running under Supervisor.
+
+5. Set `SES_MOCK_MODE=false`, configure AWS credentials or an IAM role, set `AWS_SNS_TOPIC_ARN`, and point SNS event destinations to `https://your-domain.com/api/webhooks/ses`.
+
+6. Serve the frontend build behind HTTPS and set `FRONTEND_URL` plus `CORS_ALLOWED_ORIGINS` to the public app origin.
+
+7. Change seeded passwords, set a strong `AGENT_API_KEY`, and confirm queue workers are processing campaigns.
+
+## 3. Production checklist
+
+- [ ] HTTPS on the app and API
+- [ ] `APP_DEBUG=false` and a unique `APP_KEY`
+- [ ] SES domain, DKIM, SPF, and DMARC verified
+- [ ] SNS webhook reachable and signature checks enabled
+- [ ] Horizon and scheduler running
+- [ ] Database backups enabled
+- [ ] Seeded local passwords rotated
+
+Related: [Amazon SES setup](AWS_SES_SETUP.md) · [Security and compliance](SECURITY.md)
