@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="Vistaran Reach Pulse">
+  <rect width="96" height="96" rx="22" fill="#2563eb"/>
+  <rect x="18" y="28" width="60" height="40" rx="8" fill="#ffffff"/>
+  <path d="M22 34.5 48 52 74 34.5" fill="none" stroke="#1d4ed8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="70" cy="26" r="9" fill="#22c55e"/>
+  <path d="M70 22v8M66 26h8" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
+</svg>
