@@ -17,7 +17,7 @@ class AgentContactTest extends TestCase
     public function test_agent_can_add_search_and_group_contacts(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $owner = User::where('email', 'vandanaba@vistaran.com')->first();
+        $owner = User::where('email', 'employee@vistaran.com')->first();
         $group = ContactGroup::create([
             'owner_id' => $owner->id,
             'name' => 'Agent List',
@@ -31,7 +31,7 @@ class AgentContactTest extends TestCase
 
         $this->withHeader('X-Api-Key', 'test-agent-key')
             ->postJson('/api/agent/contacts', [
-                'owner_email' => 'vandanaba@vistaran.com',
+                'owner_email' => 'employee@vistaran.com',
                 'group_id' => $group->id,
                 'email' => 'ada@example.com',
                 'first_name' => 'Ada',
@@ -43,14 +43,14 @@ class AgentContactTest extends TestCase
 
         $this->withHeader('X-Api-Key', 'test-agent-key')
             ->postJson('/api/agent/contacts', [
-                'owner_email' => 'vandanaba@vistaran.com',
+                'owner_email' => 'employee@vistaran.com',
                 'email' => 'blocked@example.com',
             ])
             ->assertStatus(422);
 
         $bulk = $this->withHeader('X-Api-Key', 'test-agent-key')
             ->postJson('/api/agent/contacts/bulk', [
-                'owner_email' => 'vandanaba@vistaran.com',
+                'owner_email' => 'employee@vistaran.com',
                 'group_id' => $group->id,
                 'contacts' => [
                     ['email' => 'ada@example.com', 'first_name' => 'Ada'],
@@ -71,7 +71,7 @@ class AgentContactTest extends TestCase
         );
 
         $this->withHeader('X-Api-Key', 'test-agent-key')
-            ->getJson('/api/agent/contacts?search=grace&owner_email=vandanaba@vistaran.com')
+            ->getJson('/api/agent/contacts?search=grace&owner_email=employee@vistaran.com')
             ->assertOk()
             ->assertJsonPath('data.0.email', 'grace@example.com')
             ->assertJsonPath('data.0.company', 'Navy');
@@ -104,7 +104,7 @@ class AgentContactTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $owner = User::where('email', 'vandanaba@vistaran.com')->first();
+        $owner = User::where('email', 'employee@vistaran.com')->first();
         $other = User::where('email', 'sales.rep@vistaran.com')->first();
         $group = ContactGroup::create([
             'owner_id' => $owner->id,

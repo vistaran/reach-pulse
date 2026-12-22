@@ -17,7 +17,7 @@ class AuthAndRbacTest extends TestCase
 
         // Employee login
         $loginRes = $this->postJson('/api/auth/login', [
-            'email' => 'vandanaba@vistaran.com',
+            'email' => 'employee@vistaran.com',
             'password' => 'Employee@123456',
         ]);
 

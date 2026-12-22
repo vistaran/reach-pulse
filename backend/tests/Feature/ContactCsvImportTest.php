@@ -16,7 +16,7 @@ class ContactCsvImportTest extends TestCase
     public function test_import_accepts_bom_headers_and_uneven_rows(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $employee = User::where('email', 'vandanaba@vistaran.com')->firstOrFail();
+        $employee = User::where('email', 'employee@vistaran.com')->firstOrFail();
 
         $csv = "\xEF\xBB\xBFemail,first_name,extra\n"
             . "alice@example.com,Alice,ignore-me\n"
