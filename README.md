@@ -1,8 +1,8 @@
 ﻿<div align="center">
 
-<img src="docs/assets/banner.png" alt="Vistaran Reach Pulse" width="100%" />
+<img src="docs/assets/banner.png" alt="Reach Pulse by Vistaran Tech" width="100%" />
 
-# Vistaran Reach Pulse
+# Reach Pulse by Vistaran Tech
 
 **Enterprise bulk email marketing, outreach, and deliverability.**  
 Launch personalized campaigns, track engagement, and protect sender reputation from one internal workspace.
@@ -265,7 +265,7 @@ vistaran-reach-pulse/
 
 <div align="center">
 
-**Vistaran Reach Pulse** · Internal outreach platform for Vistaran Technologies  
+**Reach Pulse by Vistaran Tech** · Internal outreach platform  
 
 [Browse the wiki](docs/README.md) · [Configure Amazon SES](docs/AWS_SES_SETUP.md)
 
