@@ -119,6 +119,6 @@ npm run dev
 | --- | --- | --- |
 | Super Admin | `admin@vistaran.com` | `Admin@123456` |
 | Manager | `manager@vistaran.com` | `Manager@123456` |
-| Employee | `vandanaba@vistaran.com` | `Employee@123456` |
+| Employee | `employee@vistaran.com` | `Employee@123456` |
 
 See [Deployment](DEPLOYMENT.md) for Redis client notes and production hosting.

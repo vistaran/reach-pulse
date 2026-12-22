@@ -50,9 +50,9 @@ class DatabaseSeeder extends Seeder
         );
 
         $employee1 = User::firstOrCreate(
-            ['email' => 'vandanaba@vistaran.com'],
+            ['email' => 'employee@vistaran.com'],
             [
-                'name' => 'Vandanaba',
+                'name' => 'Employee',
                 'password' => Hash::make('Employee@123456'),
                 'role_id' => $employeeRole->id,
                 'manager_id' => $manager->id,
@@ -102,7 +102,7 @@ class DatabaseSeeder extends Seeder
             [
                 'aws_ses_account_id' => $sesAccount->id,
                 'sending_domain_id' => $domain->id,
-                'display_name' => 'Vandanaba',
+                'display_name' => 'Outreach Team',
                 'reply_to_email' => 'outreach@vistaran.com',
                 'verification_status' => 'verified',
                 'dkim_status' => 'verified',

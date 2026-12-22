@@ -41,7 +41,7 @@ Open [http://localhost:5173](http://localhost:5173) and use a seeded local accou
 | --- | --- | --- |
 | Super Admin | `admin@vistaran.com` | `Admin@123456` |
 | Manager | `manager@vistaran.com` | `Manager@123456` |
-| Employee | `vandanaba@vistaran.com` | `Employee@123456` |
+| Employee | `employee@vistaran.com` | `Employee@123456` |
 
 These accounts are for local development after `php artisan migrate --seed`.
 

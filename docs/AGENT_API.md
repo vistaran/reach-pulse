@@ -43,7 +43,7 @@ Content-Type: application/json
   "owner_email": "admin@vistaran.com",
   "email": "alex@example.com",
   "first_name": "Alex",
-  "last_name": "Shah",
+  "last_name": "Example",
   "company": "Example Co",
   "group_id": 1
 }
