@@ -115,4 +115,87 @@ class SesWebhookTest extends TestCase
         $this->assertEquals(1, $campaign->fresh()->reject_count);
         $this->assertEquals(1, CampaignEvent::where('event_type', 'reject')->count());
     }
+
+    public function test_replayed_open_and_click_webhooks_count_once_per_event_timestamp(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'engaged@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Engagement Test',
+            'subject' => 'Hello',
+            'html_content' => '<p>Test</p>',
+            'status' => 'sending',
+            'sent_count' => 1,
+        ]);
+
+        $recipient = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'email' => 'engaged@example.com',
+            'ses_message_id' => 'ses-msg-engage',
+            'status' => 'delivered',
+        ]);
+
+        $open = [
+            'eventType' => 'Open',
+            'mail' => ['messageId' => 'ses-msg-engage'],
+            'open' => [
+                'timestamp' => '2026-12-22T01:15:00.000Z',
+                'ipAddress' => '203.0.113.10',
+                'userAgent' => 'Mozilla/5.0',
+            ],
+        ];
+        $laterOpen = $open;
+        $laterOpen['open']['timestamp'] = '2026-12-22T01:20:00.000Z';
+
+        $click = [
+            'eventType' => 'Click',
+            'mail' => ['messageId' => 'ses-msg-engage'],
+            'click' => [
+                'timestamp' => '2026-12-22T01:16:00.000Z',
+                'ipAddress' => '203.0.113.10',
+                'userAgent' => 'Mozilla/5.0',
+                'link' => 'https://example.com/offer',
+            ],
+        ];
+
+        $this->postJson('/api/webhooks/ses', $open)->assertOk();
+        $this->postJson('/api/webhooks/ses', $open)->assertOk();
+        $this->postJson('/api/webhooks/ses', $laterOpen)->assertOk();
+        $this->postJson('/api/webhooks/ses', $click)->assertOk();
+        $this->postJson('/api/webhooks/ses', $click)->assertOk();
+
+        $campaign->refresh();
+        $recipient->refresh();
+
+        $this->assertEquals(2, $campaign->open_count);
+        $this->assertEquals(1, $campaign->unique_open_count);
+        $this->assertEquals(2, $recipient->open_count);
+        $this->assertEquals(1, $campaign->click_count);
+        $this->assertEquals(1, $campaign->unique_click_count);
+        $this->assertEquals(1, $recipient->click_count);
+        $this->assertEquals(2, CampaignEvent::where('event_type', 'open')->count());
+        $this->assertEquals(1, CampaignEvent::where('event_type', 'click')->count());
+        $this->assertDatabaseHas('campaign_events', [
+            'event_type' => 'open',
+            'ip_address' => '203.0.113.10',
+            'user_agent' => 'Mozilla/5.0',
+        ]);
+        $this->assertDatabaseHas('campaign_events', [
+            'event_type' => 'click',
+            'url' => 'https://example.com/offer',
+        ]);
+    }
 }
