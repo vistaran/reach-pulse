@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Campaign;
 use App\Models\ContactGroup;
 use App\Models\ContactSegment;
+use App\Models\EmailTemplate;
 use App\Models\User;
 use App\Services\Campaign\CampaignSendingService;
 use App\Services\Campaign\TrackingSummary;
@@ -74,6 +75,7 @@ class CampaignController extends Controller
 
         $user = $request->user();
         $this->assertSenderAllowed($user, (int) $validated['sender_identity_id']);
+        $this->assertTemplateAccessible($user, $validated['email_template_id'] ?? null);
         $this->assertOwnedIds($user, ContactGroup::class, $validated['target_group_ids'] ?? [], 'target_group_ids');
         $this->assertOwnedIds($user, ContactGroup::class, $validated['exclude_group_ids'] ?? [], 'exclude_group_ids');
         $this->assertOwnedIds($user, ContactSegment::class, $validated['target_segment_ids'] ?? [], 'target_segment_ids');
@@ -107,9 +109,9 @@ class CampaignController extends Controller
     {
         $this->authorizeCampaign($request, $campaign);
 
-        if (!in_array($campaign->status, ['draft', 'scheduled', 'paused'], true)) {
+        if (!in_array($campaign->status, ['draft', 'scheduled', 'paused', 'failed'], true)) {
             return response()->json([
-                'message' => 'Only draft, scheduled, or paused campaigns can be launched.',
+                'message' => 'Only draft, scheduled, paused, or failed campaigns can be launched.',
             ], 422);
         }
 
@@ -194,6 +196,27 @@ class CampaignController extends Controller
         if (!$assigned) {
             throw ValidationException::withMessages([
                 'sender_identity_id' => ['You can only send from a sender identity assigned to you.'],
+            ]);
+        }
+    }
+
+    private function assertTemplateAccessible(User $user, mixed $templateId): void
+    {
+        if ($templateId === null || $templateId === '') {
+            return;
+        }
+
+        $template = EmailTemplate::query()->find($templateId);
+        if (!$template) {
+            throw ValidationException::withMessages([
+                'email_template_id' => ['The selected template is not available.'],
+            ]);
+        }
+
+        $canView = $user->canManageRecord((int) $template->owner_id) || !$template->is_draft;
+        if (!$canView) {
+            throw ValidationException::withMessages([
+                'email_template_id' => ['You do not have access to this template.'],
             ]);
         }
     }

@@ -6,6 +6,7 @@ use App\Models\Campaign;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
 use App\Models\ContactGroup;
+use App\Models\EmailTemplate;
 use App\Models\SenderIdentity;
 use App\Models\Suppression;
 use App\Models\User;
@@ -110,5 +111,47 @@ class DailyImprovementsTest extends TestCase
             ->assertOk();
 
         $this->assertFalse($group->contacts()->where('contacts.id', $ownContact->id)->exists());
+    }
+
+    public function test_employee_cannot_attach_another_users_draft_template_to_a_campaign(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $other = User::where('email', 'sales.rep@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        $foreignDraft = EmailTemplate::create([
+            'owner_id' => $other->id,
+            'name' => 'Private Draft',
+            'subject' => 'Secret',
+            'html_content' => '<p>Secret draft</p>',
+            'is_draft' => true,
+        ]);
+
+        $published = EmailTemplate::create([
+            'owner_id' => $other->id,
+            'name' => 'Shared Published',
+            'subject' => 'Hello',
+            'html_content' => '<p>Shared</p>',
+            'is_draft' => false,
+        ]);
+
+        $payload = [
+            'name' => 'Template Access Campaign',
+            'sender_identity_id' => $sender->id,
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+        ];
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/campaigns', [...$payload, 'email_template_id' => $foreignDraft->id])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['email_template_id']);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/campaigns', [...$payload, 'email_template_id' => $published->id])
+            ->assertCreated()
+            ->assertJsonPath('data.email_template_id', $published->id);
     }
 }

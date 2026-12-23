@@ -59,6 +59,7 @@ export const TemplatesPage: React.FC = () => {
       setInitialHtml('');
       qc.invalidateQueries({ queryKey: ['templates'] });
     },
+    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to save template'),
   });
 
   const duplicateMutation = useMutation({
@@ -76,6 +77,7 @@ export const TemplatesPage: React.FC = () => {
       toast.success('Template deleted');
       qc.invalidateQueries({ queryKey: ['templates'] });
     },
+    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to delete template'),
   });
 
   const openNew = () => {
@@ -233,9 +235,11 @@ export const TemplatesPage: React.FC = () => {
               </button>
             </div>
             <div className="p-6 overflow-y-auto bg-slate-50">
-              <div
-                className="bg-white p-6 rounded-lg border border-slate-200"
-                dangerouslySetInnerHTML={{ __html: previewTpl.html_content }}
+              <iframe
+                title={`Preview ${previewTpl.name}`}
+                sandbox=""
+                srcDoc={previewTpl.html_content || ''}
+                className="w-full min-h-[420px] bg-white rounded-lg border border-slate-200"
               />
             </div>
           </div>
