@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Campaign;
+use App\Models\CampaignEmailDraft;
 use App\Models\CampaignEvent;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
@@ -49,6 +50,7 @@ class SendCampaignEmailJob implements ShouldQueue
 
         if (Suppression::isSuppressed($recipient->email)) {
             $recipient->update(['status' => 'skipped']);
+            $this->markDraft($recipient, 'skipped');
             $this->maybeCompleteCampaign($campaign);
 
             return;
@@ -75,14 +77,19 @@ class SendCampaignEmailJob implements ShouldQueue
         $unsubscribeUrl = "{$appUrl}/api/public/unsubscribe/{$recipient->tracking_token}";
         $openPixelUrl = "{$appUrl}/api/public/track/open/{$recipient->tracking_token}";
 
-        $subject = $renderer->render($campaign->subject, $contact, $unsubscribeUrl, false);
-        $html = $renderer->render($campaign->html_content, $contact, $unsubscribeUrl, true);
+        $subjectSource = $recipient->subject_override ?: $campaign->subject;
+        $htmlSource = $recipient->html_override ?: $campaign->html_content;
+        $subject = $renderer->render($subjectSource, $contact, $unsubscribeUrl, false);
+        $html = $renderer->render($htmlSource, $contact, $unsubscribeUrl, true);
         $html = $clicks->wrapHtmlLinks($html, $recipient->tracking_token);
         $html .= "<img src=\"{$openPixelUrl}\" width=\"1\" height=\"1\" alt=\"\" style=\"display:none;\" />";
-        if ($campaign->plain_text_content) {
+        if ($recipient->html_override) {
+            $textHtml = $renderer->render($htmlSource, $contact, $unsubscribeUrl, false);
+            $text = trim(html_entity_decode(strip_tags($textHtml)));
+        } elseif ($campaign->plain_text_content) {
             $text = $renderer->render($campaign->plain_text_content, $contact, $unsubscribeUrl, false);
         } else {
-            $textHtml = $renderer->render($campaign->html_content, $contact, $unsubscribeUrl, false);
+            $textHtml = $renderer->render($htmlSource, $contact, $unsubscribeUrl, false);
             $text = trim(html_entity_decode(strip_tags($textHtml)));
         }
 
@@ -121,6 +128,7 @@ class SendCampaignEmailJob implements ShouldQueue
             ]);
 
             $campaign->increment('sent_count');
+            $this->markDraft($recipient, 'sent');
 
             CampaignEvent::create([
                 'campaign_id' => $campaign->id,
@@ -143,6 +151,7 @@ class SendCampaignEmailJob implements ShouldQueue
                 'status' => 'failed',
                 'bounce_reason' => $result['error_message'] ?? 'SES send failed',
             ]);
+            $this->markDraft($recipient, 'send_failed');
         }
 
         $this->maybeCompleteCampaign($campaign);
@@ -200,6 +209,13 @@ class SendCampaignEmailJob implements ShouldQueue
 
             return true;
         });
+    }
+
+    private function markDraft(CampaignRecipient $recipient, string $status): void
+    {
+        if ($recipient->ai_draft_id) {
+            CampaignEmailDraft::query()->whereKey($recipient->ai_draft_id)->update(['status' => $status]);
+        }
     }
 
     private function releaseDailySendSlot(SenderIdentity $sender): void

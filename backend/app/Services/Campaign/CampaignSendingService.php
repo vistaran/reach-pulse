@@ -4,6 +4,7 @@ namespace App\Services\Campaign;
 
 use App\Jobs\SendCampaignEmailJob;
 use App\Models\Campaign;
+use App\Models\CampaignEmailDraft;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
 use App\Models\ContactGroup;
@@ -23,24 +24,34 @@ class CampaignSendingService
         $warnings = [];
 
         $sender = $campaign->senderIdentity;
-        if (! $sender || $sender->status !== 'active') {
+        if (!$sender || $sender->status !== 'active') {
             $errors[] = 'Selected sender identity is inactive or missing.';
         } elseif ($sender->verification_status !== 'verified') {
             $errors[] = 'Sender identity is not verified in Amazon SES.';
         }
 
         $sesAccount = $sender?->awsSesAccount;
-        if (! $sesAccount || ! $sesAccount->is_active || ! $sesAccount->sending_enabled) {
+        if (!$sesAccount || !$sesAccount->is_active || !$sesAccount->sending_enabled) {
             $errors[] = 'Associated AWS SES account is disabled.';
         }
 
-        if ($campaign->type === 'marketing' && ! str_contains($campaign->html_content, '{{unsubscribe_url}}')) {
+        if ($campaign->type === 'marketing' && !str_contains($campaign->html_content, '{{unsubscribe_url}}')) {
             $warnings[] = 'Marketing campaign should include {{unsubscribe_url}}. A compliance footer will be appended automatically.';
         }
 
-        $recipientCount = $this->resolveEligibleContactsQuery($campaign)->count();
-        if ($recipientCount === 0) {
-            $errors[] = 'No eligible, non-suppressed recipients found for this campaign.';
+        if ($campaign->uses_ai_personalization) {
+            $recipientCount = CampaignEmailDraft::query()
+                ->where('campaign_id', $campaign->id)
+                ->where('status', 'approved')
+                ->count();
+            if ($recipientCount === 0) {
+                $errors[] = 'No approved AI drafts are waiting to send.';
+            }
+        } else {
+            $recipientCount = $this->resolveEligibleContactsQuery($campaign)->count();
+            if ($recipientCount === 0) {
+                $errors[] = 'No eligible, non-suppressed recipients found for this campaign.';
+            }
         }
 
         if ($sesAccount && ($sesAccount->sent_last_24_hours + $recipientCount) > $sesAccount->daily_quota) {
@@ -61,7 +72,7 @@ class CampaignSendingService
     public function resolveEligibleContactsQuery(Campaign $campaign)
     {
         $campaign->loadMissing('user.role');
-        if (! $campaign->user) {
+        if (!$campaign->user) {
             return Contact::query()->whereRaw('0 = 1');
         }
 
@@ -79,7 +90,7 @@ class CampaignSendingService
         }
 
         $groupIds = $this->accessibleGroupIds($campaign->target_group_ids ?? [], $ownerIds);
-        if (! empty($campaign->target_group_ids)) {
+        if (!empty($campaign->target_group_ids)) {
             if ($groupIds === []) {
                 $query->whereRaw('0 = 1');
             } else {
@@ -92,7 +103,7 @@ class CampaignSendingService
         $this->applySegmentFilters($query, $campaign->target_segment_ids ?? [], $ownerIds);
 
         $excludeGroupIds = $campaign->exclude_group_ids ?? [];
-        if (! empty($excludeGroupIds)) {
+        if (!empty($excludeGroupIds)) {
             $query->whereDoesntHave('groups', function ($q) use ($excludeGroupIds) {
                 $q->whereIn('contact_groups.id', $excludeGroupIds);
             });
@@ -106,11 +117,17 @@ class CampaignSendingService
      */
     public function launch(Campaign $campaign): void
     {
+        if ($campaign->uses_ai_personalization) {
+            app(ApprovedDraftDispatchService::class)->queueApproved($campaign);
+
+            return;
+        }
+
         $shouldDispatch = false;
 
         DB::transaction(function () use ($campaign, &$shouldDispatch) {
             $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
-            if (! $locked || in_array($locked->status, ['queued', 'sending', 'completed'], true)) {
+            if (!$locked || in_array($locked->status, ['queued', 'sending', 'completed'], true)) {
                 return;
             }
 
@@ -164,7 +181,7 @@ class CampaignSendingService
             $shouldDispatch = true;
         });
 
-        if (! $shouldDispatch) {
+        if (!$shouldDispatch) {
             return;
         }
 
@@ -277,13 +294,13 @@ class CampaignSendingService
 
         $query->where(function ($inner) use ($rules, $allowed, $boolean, &$applied) {
             foreach ($rules as $rule) {
-                if (! is_array($rule)) {
+                if (!is_array($rule)) {
                     continue;
                 }
                 $field = (string) ($rule['field'] ?? '');
                 $operator = (string) ($rule['operator'] ?? '=');
                 $value = (string) ($rule['value'] ?? '');
-                if (! in_array($field, $allowed, true)) {
+                if (!in_array($field, $allowed, true)) {
                     continue;
                 }
 
@@ -292,15 +309,15 @@ class CampaignSendingService
                 if ($operator === '!=') {
                     $inner->{$method}($field, '!=', $value);
                 } elseif ($operator === 'like') {
-                    $inner->{$method}($field, 'like', '%'.$value.'%');
+                    $inner->{$method}($field, 'like', '%' . $value . '%');
                 } elseif ($operator === 'not_like') {
-                    $inner->{$method}($field, 'not like', '%'.$value.'%');
+                    $inner->{$method}($field, 'not like', '%' . $value . '%');
                 } else {
                     $inner->{$method}($field, '=', $value);
                 }
             }
 
-            if (! $applied) {
+            if (!$applied) {
                 $inner->whereRaw('0 = 1');
             }
         });
@@ -313,7 +330,7 @@ class CampaignSendingService
     {
         DB::transaction(function () use ($campaign) {
             $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
-            if (! $locked || in_array($locked->status, ['paused', 'cancelled', 'completed', 'failed'], true)) {
+            if (!$locked || in_array($locked->status, ['paused', 'cancelled', 'completed', 'failed'], true)) {
                 return;
             }
 

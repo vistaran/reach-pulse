@@ -1,4 +1,4 @@
-﻿<div align="center">
+<div align="center">
 
 <img src="docs/assets/banner.png" alt="Reach Pulse by Vistaran Tech" width="100%" />
 
@@ -206,6 +206,13 @@ npm run dev
 ```
 
 Then open [http://localhost:5173](http://localhost:5173).
+
+- **Terminal 3 - Queue worker (required for AI generation and sending; Horizon is optional):**
+  ```powershell
+  cd backend
+  php artisan queue:work redis --sleep=1 --tries=3 --timeout=200
+  ```
+  WSL2 equivalent: `php artisan queue:work redis --sleep=1 --tries=3 --timeout=200` or `php artisan horizon`.
 
 Campaign sending also needs Redis plus a queue worker and the scheduler. Full steps: [Quick start](docs/QUICK_START.md) · [Local setup](docs/LOCAL_SETUP.md)
 

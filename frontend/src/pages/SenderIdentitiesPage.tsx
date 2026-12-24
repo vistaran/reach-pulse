@@ -4,7 +4,7 @@ import api from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from 'sonner';
-import { Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { Plus, RefreshCw, Trash2, Info, X } from 'lucide-react';
 
 export const SenderIdentitiesPage: React.FC = () => {
   const { user } = useAuth();
@@ -13,6 +13,7 @@ export const SenderIdentitiesPage: React.FC = () => {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [replyTo, setReplyTo] = useState('');
+  const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['senders'],
@@ -21,8 +22,10 @@ export const SenderIdentitiesPage: React.FC = () => {
 
   const createMutation = useMutation({
     mutationFn: (payload: any) => api.post('/senders', payload),
-    onSuccess: () => {
-      toast.success('Sender identity added & verification initiated');
+    onSuccess: (response, variables) => {
+      const msg = response.data?.message || `Sender identity (${variables.email}) added. It will be verified in a few minutes.`;
+      toast.success(msg);
+      setVerificationNotice(`Verification email sent to ${variables.email}. It will be verified in a few minutes once confirmed—click the sync button to refresh its status.`);
       setShowForm(false);
       setDisplayName('');
       setEmail('');
@@ -118,6 +121,23 @@ export const SenderIdentitiesPage: React.FC = () => {
             </button>
           </div>
         </form>
+      )}
+
+      {verificationNotice && (
+        <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-900 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-blue-600 mt-0.5 shrink-0" />
+            <span>{verificationNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setVerificationNotice(null)}
+            aria-label="Dismiss notice"
+            className="text-blue-500 hover:text-blue-700 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       )}
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from 'sonner';
-import { Mail } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
@@ -29,9 +28,11 @@ export const LoginPage: React.FC = () => {
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-xl border border-slate-200 shadow-sm p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center text-white">
-            <Mail className="w-5 h-5" />
-          </div>
+          <img
+            src="/images/reach-pulse-logo.png"
+            alt="Vistaran Reach Pulse"
+            className="w-10 h-10 rounded-full object-contain shrink-0"
+          />
           <div>
             <h1 className="text-xl font-semibold text-slate-900">Vistaran Reach Pulse</h1>
             <p className="text-xs text-slate-500">Enterprise Email Outreach Platform</p>

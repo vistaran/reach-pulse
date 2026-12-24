@@ -14,6 +14,8 @@ import { SenderIdentitiesPage } from '@/pages/SenderIdentitiesPage';
 import { DeliverabilityPage } from '@/pages/DeliverabilityPage';
 import { SuppressionsPage } from '@/pages/SuppressionsPage';
 import { SesSettingsPage } from '@/pages/SesSettingsPage';
+import { AiSettingsPage } from '@/pages/AiSettingsPage';
+import { CampaignAiPage } from '@/pages/CampaignAiPage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -52,6 +54,7 @@ export function App() {
             >
               <Route index element={<DashboardPage />} />
               <Route path="campaigns" element={<CampaignsPage />} />
+              <Route path="campaigns/:id/ai" element={<CampaignAiPage />} />
               <Route path="contacts" element={<ContactsPage />} />
               <Route path="groups" element={<GroupsPage />} />
               <Route path="templates" element={<TemplatesPage />} />
@@ -59,6 +62,7 @@ export function App() {
               <Route path="deliverability" element={<DeliverabilityPage />} />
               <Route path="suppressions" element={<SuppressionsPage />} />
               <Route path="settings/ses" element={<SesSettingsPage />} />
+              <Route path="settings/ai" element={<AiSettingsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

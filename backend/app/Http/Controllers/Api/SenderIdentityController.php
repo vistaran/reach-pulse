@@ -54,7 +54,10 @@ class SenderIdentityController extends Controller
             $sender->users()->sync($validated['user_ids']);
         }
 
-        return response()->json(['data' => $sender->load('users:id,name,email')], 201);
+        return response()->json([
+            'message' => 'Sender identity added. It will be verified in a few minutes.',
+            'data' => $sender->load('users:id,name,email'),
+        ], 201);
     }
 
     public function verify(Request $request, SenderIdentity $senderIdentity, SesService $sesService): JsonResponse
