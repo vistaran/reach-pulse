@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
+import { QueryError } from '@/components/ui/QueryError';
 import grapesjs from 'grapesjs';
 import 'grapesjs/dist/css/grapes.min.css';
 import newsletterPreset from 'grapesjs-preset-newsletter';
@@ -18,7 +19,7 @@ export const TemplatesPage: React.FC = () => {
   const editorRef = useRef<HTMLDivElement>(null);
   const gjsInstance = useRef<any>(null);
 
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['templates'],
     queryFn: async () => (await api.get('/templates')).data.data,
   });
@@ -59,6 +60,7 @@ export const TemplatesPage: React.FC = () => {
       setInitialHtml('');
       qc.invalidateQueries({ queryKey: ['templates'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, editingId ? 'Failed to update template' : 'Failed to save template')),
   });
 
   const duplicateMutation = useMutation({
@@ -67,7 +69,7 @@ export const TemplatesPage: React.FC = () => {
       toast.success('Template cloned to your drafts');
       qc.invalidateQueries({ queryKey: ['templates'] });
     },
-    onError: () => toast.error('Failed to clone template'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to clone template')),
   });
 
   const deleteMutation = useMutation({
@@ -76,6 +78,7 @@ export const TemplatesPage: React.FC = () => {
       toast.success('Template deleted');
       qc.invalidateQueries({ queryKey: ['templates'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to delete template')),
   });
 
   const openNew = () => {
@@ -169,6 +172,8 @@ export const TemplatesPage: React.FC = () => {
             </button>
           </div>
         </div>
+      ) : isError ? (
+        <QueryError message="Could not load templates." onRetry={() => refetch()} />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {data?.map((t: any) => (

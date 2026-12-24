@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
 import { Plus, Upload, Search, Trash2 } from 'lucide-react';
@@ -42,7 +42,7 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to add contact'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to add contact')),
   });
 
   const deleteMutation = useMutation({
@@ -52,6 +52,7 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to delete contact')),
   });
 
   const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -71,7 +72,7 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'CSV import failed');
+      toast.error(apiErrorMessage(err, 'CSV import failed'));
     } finally {
       if (csvInputRef.current) {
         csvInputRef.current.value = '';
