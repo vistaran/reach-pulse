@@ -55,6 +55,7 @@ class AiConfig
             'research_max_output_tokens' => (int) ($limits['research_max_output_tokens'] ?? 1400),
             'writing_max_output_tokens' => (int) ($limits['writing_max_output_tokens'] ?? 1200),
             'review_max_output_tokens' => (int) ($limits['review_max_output_tokens'] ?? 800),
+            'template_max_output_tokens' => (int) ($limits['template_max_output_tokens'] ?? 3500),
             'company_name' => $row?->company_name ?: config('ai.company.name'),
             'company_description' => $row?->company_description ?: config('ai.company.description'),
             'products_and_services' => $row?->products_and_services ?: config('ai.company.products_and_services'),

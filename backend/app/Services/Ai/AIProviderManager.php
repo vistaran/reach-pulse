@@ -76,7 +76,8 @@ class AIProviderManager
 
     private function resolve(string $role, ?string $override): AIProviderInterface
     {
-        $preferred = $override ?: (string) $this->config->get($role . '_provider', $this->config->get('default_provider', 'deepseek'));
+        $configKey = $role === 'template' ? 'writing_provider' : $role . '_provider';
+        $preferred = $override ?: (string) $this->config->get($configKey, $this->config->get('default_provider', 'deepseek'));
         $provider = $this->make($preferred);
         if ($provider->isConfigured()) {
             return $provider;
@@ -119,6 +120,7 @@ class AIProviderManager
     {
         return match ($role) {
             'writing' => [0.6, (int) $this->config->get('writing_max_output_tokens', 1200)],
+            'template' => [0.5, (int) $this->config->get('template_max_output_tokens', 3500)],
             'review' => [0.1, (int) $this->config->get('review_max_output_tokens', 800)],
             default => [0.2, (int) $this->config->get('research_max_output_tokens', 1400)],
         };

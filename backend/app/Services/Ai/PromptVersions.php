@@ -9,4 +9,6 @@ class PromptVersions
     public const WRITING = 'writing-v1';
 
     public const REVIEW = 'review-v1';
+
+    public const TEMPLATE = 'template-v1';
 }

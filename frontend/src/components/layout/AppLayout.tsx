@@ -41,10 +41,12 @@ export const AppLayout: React.FC = () => {
         }`}
       >
         <div className="h-16 flex items-center justify-between px-6 border-b border-slate-200">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm">
-              VR
-            </div>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/images/reach-pulse-logo.png"
+              alt="Vistaran Reach Pulse"
+              className="w-8 h-8 rounded-full object-contain shrink-0"
+            />
             <span className="font-semibold text-slate-900 tracking-tight truncate">Vistaran Reach Pulse</span>
           </div>
           <button

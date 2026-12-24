@@ -156,8 +156,12 @@ class ContactController extends Controller
         }
 
         while (($row = fgetcsv($handle)) !== false) {
+            if ($row === [null] || count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
+                continue;
+            }
             $report['total_rows']++;
-            $data = array_combine($headers, array_pad($row, count($headers), null));
+            $normalizedRow = array_slice(array_pad($row, count($headers), null), 0, count($headers));
+            $data = array_combine($headers, $normalizedRow);
             $email = strtolower(trim($data['email'] ?? ''));
 
             if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -182,6 +186,8 @@ class ContactController extends Controller
                 'last_name' => $data['last_name'] ?? null,
                 'company' => $data['company'] ?? null,
                 'job_title' => $data['job_title'] ?? null,
+                'phone' => $data['phone'] ?? null,
+                'website' => $data['website'] ?? null,
                 'country' => $data['country'] ?? null,
                 'city' => $data['city'] ?? null,
                 'status' => 'active',

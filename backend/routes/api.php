@@ -66,6 +66,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
     // Email Templates
     Route::get('/templates', [EmailTemplateController::class, 'index']);
     Route::post('/templates', [EmailTemplateController::class, 'store']);
+    Route::post('/templates/ai-generate', [EmailTemplateController::class, 'generate'])->middleware('throttle:20,1');
     Route::put('/templates/{emailTemplate}', [EmailTemplateController::class, 'update']);
     Route::post('/templates/{emailTemplate}/duplicate', [EmailTemplateController::class, 'duplicate']);
     Route::delete('/templates/{emailTemplate}', [EmailTemplateController::class, 'destroy']);

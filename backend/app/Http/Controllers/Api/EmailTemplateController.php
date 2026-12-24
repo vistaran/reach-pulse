@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\AiException;
 use App\Http\Controllers\Controller;
 use App\Models\EmailTemplate;
+use App\Services\Ai\AiConfig;
+use App\Services\Email\AiTemplateGeneratorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -80,6 +83,47 @@ class EmailTemplateController extends Controller
         $clone->save();
 
         return response()->json(['data' => $clone], 201);
+    }
+
+    public function generate(Request $request, AiTemplateGeneratorService $generator, AiConfig $config): JsonResponse
+    {
+        $validated = $request->validate([
+            'prompt' => ['required', 'string', 'min:3', 'max:4000'],
+            'tone' => ['nullable', 'in:professional,friendly,direct,persuasive,casual'],
+            'category' => ['nullable', 'string', 'max:100'],
+            'existing_html' => ['nullable', 'string', 'max:50000'],
+            'provider' => ['nullable', 'in:deepseek,gemini'],
+            'model' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        if (!empty($validated['provider']) && !$config->providerConfigured($validated['provider'])) {
+            return response()->json(['message' => 'The selected AI provider is not configured.'], 422);
+        }
+
+        if ($config->configuredProviders() === []) {
+            return response()->json(['message' => 'Configure a DeepSeek or Gemini API key in AI Settings before generating templates.'], 422);
+        }
+
+        try {
+            $generated = $generator->generate(
+                prompt: $validated['prompt'],
+                tone: $validated['tone'] ?? null,
+                category: $validated['category'] ?? null,
+                existingHtml: $validated['existing_html'] ?? null,
+                provider: $validated['provider'] ?? null,
+                model: $validated['model'] ?? null
+            );
+
+            return response()->json(['data' => $generated]);
+        } catch (AiException $e) {
+            $status = match ($e->kind) {
+                'rate_limit' => 429,
+                'not_configured', 'budget', 'invalid_response' => 422,
+                default => 502,
+            };
+
+            return response()->json(['message' => $e->getMessage()], $status);
+        }
     }
 
     public function destroy(Request $request, EmailTemplate $emailTemplate): JsonResponse

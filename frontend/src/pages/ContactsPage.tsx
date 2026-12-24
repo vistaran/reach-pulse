@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
-import { Plus, Upload, Search, Trash2, Pencil } from 'lucide-react';
+import { Plus, Upload, Download, Search, Trash2, Pencil } from 'lucide-react';
 
 export const ContactsPage: React.FC = () => {
   const qc = useQueryClient();
@@ -59,6 +59,26 @@ export const ContactsPage: React.FC = () => {
     },
   });
 
+  const handleDownloadSampleCsv = () => {
+    const csvRows = [
+      ['email', 'first_name', 'last_name', 'company', 'job_title', 'phone', 'website', 'country', 'city'],
+      ['alice.johnson@acme-logistics.example', 'Alice', 'Johnson', 'Acme Logistics', 'Operations Manager', '+1-555-0101', 'https://acme-logistics.example', 'United States', 'Austin'],
+      ['rahul.mehta@techspark.example', 'Rahul', 'Mehta', 'TechSpark Solutions', 'Head of Engineering', '+91-9876543210', 'https://techspark.example', 'India', 'Bengaluru'],
+    ];
+    const csvContent = csvRows
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', 'sample-contacts.csv');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -77,6 +97,8 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['groups'] });
     } catch (err: any) {
       toast.error(err.response?.data?.message || 'CSV import failed');
+    } finally {
+      e.target.value = '';
     }
   };
 
@@ -87,7 +109,15 @@ export const ContactsPage: React.FC = () => {
           <h1 className="text-2xl font-semibold text-slate-900">Contacts</h1>
           <p className="text-sm text-slate-500">Manage recipients, group memberships, and CSV imports</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleDownloadSampleCsv}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-md"
+          >
+            <Download className="w-4 h-4" />
+            Sample CSV
+          </button>
           <label className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-md cursor-pointer">
             <Upload className="w-4 h-4" />
             Import CSV

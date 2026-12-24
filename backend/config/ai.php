@@ -44,6 +44,7 @@ return [
         'research_max_output_tokens' => (int) env('AI_RESEARCH_MAX_OUTPUT_TOKENS', 1400),
         'writing_max_output_tokens' => (int) env('AI_WRITING_MAX_OUTPUT_TOKENS', 1200),
         'review_max_output_tokens' => (int) env('AI_REVIEW_MAX_OUTPUT_TOKENS', 800),
+        'template_max_output_tokens' => (int) env('AI_TEMPLATE_MAX_OUTPUT_TOKENS', 3500),
     ],
 
     'pricing' => [
