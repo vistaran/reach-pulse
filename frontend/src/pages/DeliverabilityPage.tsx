@@ -1,6 +1,7 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
+import { QueryError } from '@/components/ui/QueryError';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
 import { RefreshCw, CheckCircle } from 'lucide-react';
@@ -8,7 +9,7 @@ import { RefreshCw, CheckCircle } from 'lucide-react';
 export const DeliverabilityPage: React.FC = () => {
   const qc = useQueryClient();
 
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['deliverability'],
     queryFn: async () => (await api.get('/deliverability/domains')).data,
   });
@@ -19,6 +20,7 @@ export const DeliverabilityPage: React.FC = () => {
       toast.success('DNS health check completed');
       qc.invalidateQueries({ queryKey: ['deliverability'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'DNS health check failed')),
   });
 
   const resolveMutation = useMutation({
@@ -27,6 +29,7 @@ export const DeliverabilityPage: React.FC = () => {
       toast.success('Alert resolved');
       qc.invalidateQueries({ queryKey: ['deliverability'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to resolve alert')),
   });
 
   return (
@@ -36,6 +39,9 @@ export const DeliverabilityPage: React.FC = () => {
         <p className="text-sm text-slate-500">SPF, DKIM, DMARC verification and reputation alerts</p>
       </div>
 
+      {isError ? (
+        <QueryError message="Could not load deliverability data." onRetry={() => refetch()} />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {data?.data?.map((d: any) => (
           <div key={d.id} className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-4">
@@ -69,6 +75,7 @@ export const DeliverabilityPage: React.FC = () => {
           </div>
         ))}
       </div>
+      )}
 
       {data?.alerts?.length > 0 && (
         <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm space-y-3">

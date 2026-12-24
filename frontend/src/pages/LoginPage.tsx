@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
+import { apiErrorMessage } from '@/services/api';
 import { toast } from 'sonner';
 import { Mail } from 'lucide-react';
 
@@ -19,7 +20,7 @@ export const LoginPage: React.FC = () => {
       toast.success('Signed in successfully');
       navigate('/');
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Invalid credentials');
+      toast.error(apiErrorMessage(err, 'Invalid credentials'));
     } finally {
       setSubmitting(false);
     }

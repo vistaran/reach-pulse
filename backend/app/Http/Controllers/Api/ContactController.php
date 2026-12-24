@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ContactController extends Controller
 {
@@ -71,8 +72,17 @@ class ContactController extends Controller
 
         $trashed = Contact::onlyTrashed()->where('email', $email)->first();
         if ($trashed) {
+            if (!$request->user()->canManageRecord((int) $trashed->owner_id)) {
+                throw ValidationException::withMessages([
+                    'email' => ['A contact with this email already exists.'],
+                ]);
+            }
+
             $trashed->restore();
-            $trashed->update($attributes);
+            $trashed->update([
+                ...$attributes,
+                'owner_id' => $trashed->owner_id,
+            ]);
             $contact = $trashed;
         } else {
             $contact = Contact::create($attributes);
@@ -168,7 +178,7 @@ class ContactController extends Controller
                 }
 
                 $attributes = [
-                    'owner_id' => $ownerId,
+                    'owner_id' => $existing?->owner_id ?? $ownerId,
                     'email' => $email,
                     'first_name' => $data['first_name'] ?? null,
                     'last_name' => $data['last_name'] ?? null,

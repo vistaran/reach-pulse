@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from 'sonner';
@@ -27,7 +27,7 @@ export const SuppressionsPage: React.FC = () => {
       setPage(1);
       qc.invalidateQueries({ queryKey: ['suppressions'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to add suppression'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to add suppression')),
   });
 
   const removeMutation = useMutation({
@@ -36,7 +36,7 @@ export const SuppressionsPage: React.FC = () => {
       toast.success('Removed from suppression list');
       qc.invalidateQueries({ queryKey: ['suppressions'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to remove suppression'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to remove suppression')),
   });
 
   const columnCount = user?.role === 'super_admin' ? 5 : 4;

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
 import { Plus, Play, Pause, XCircle, Eye, X, Send, CheckCircle2, MailOpen, MousePointerClick, AlertTriangle, UserMinus } from 'lucide-react';
@@ -18,7 +18,7 @@ export const CampaignsPage: React.FC = () => {
   const [subject, setSubject] = useState('');
   const [htmlContent, setHtmlContent] = useState('<p>Hi {{first_name}},</p><p>We would love to connect with {{company}}.</p>');
 
-  const { data: campaigns } = useQuery({
+  const { data: campaigns, isError: campaignsError, refetch: refetchCampaigns } = useQuery({
     queryKey: ['campaigns'],
     queryFn: async () => (await api.get('/campaigns')).data,
     refetchInterval: 5000,
@@ -57,7 +57,7 @@ export const CampaignsPage: React.FC = () => {
       setSelectedGroupIds([]);
       qc.invalidateQueries({ queryKey: ['campaigns'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to create campaign'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to create campaign')),
   });
 
   const launchMutation = useMutation({
@@ -66,7 +66,7 @@ export const CampaignsPage: React.FC = () => {
       toast.success('Campaign queued for sending');
       qc.invalidateQueries({ queryKey: ['campaigns'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.errors?.[0] || err.response?.data?.message || 'Launch failed'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Launch failed')),
   });
 
   const pauseMutation = useMutation({
@@ -75,7 +75,7 @@ export const CampaignsPage: React.FC = () => {
       toast.success('Campaign paused');
       qc.invalidateQueries({ queryKey: ['campaigns'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to pause campaign'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to pause campaign')),
   });
 
   const cancelMutation = useMutation({
@@ -84,7 +84,7 @@ export const CampaignsPage: React.FC = () => {
       toast.success('Campaign cancelled');
       qc.invalidateQueries({ queryKey: ['campaigns'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to cancel campaign'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to cancel campaign')),
   });
 
   const handleTemplateChange = (id: string) => {
@@ -223,7 +223,16 @@ export const CampaignsPage: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {campaigns?.data?.length > 0 ? (
+              {campaignsError ? (
+                <tr>
+                  <td colSpan={9} className="px-6 py-8 text-center text-slate-500">
+                    Could not load campaigns.{' '}
+                    <button type="button" onClick={() => refetchCampaigns()} className="text-blue-600 hover:underline">
+                      Retry
+                    </button>
+                  </td>
+                </tr>
+              ) : campaigns?.data?.length > 0 ? (
                 campaigns.data.map((c: any) => (
                   <tr key={c.id} className="hover:bg-slate-50">
                     <td className="px-3 py-3 font-medium text-slate-900">
