@@ -4,6 +4,7 @@ namespace App\Services\Deliverability;
 
 use App\Models\DomainHealthCheck;
 use App\Models\SendingDomain;
+use Illuminate\Support\Collection;
 
 class DnsHealthService
 {
@@ -54,10 +55,17 @@ class DnsHealthService
     protected function checkSpf(string $domain): array
     {
         $records = @dns_get_record($domain, DNS_TXT) ?: [];
-        $spfRecords = collect($records)
-            ->pluck('txt')
-            ->filter(fn ($txt) => str_starts_with(strtolower(trim($txt)), 'v=spf1'))
-            ->values();
+
+        return $this->interpretSpfTxt($this->txtValues($records));
+    }
+
+    /**
+     * @param  array<int, mixed>  $txtValues
+     * @return array{status: string, records: array<int, string>, message: string}
+     */
+    public function interpretSpfTxt(array $txtValues): array
+    {
+        $spfRecords = $this->matchingTxt($txtValues, 'v=spf1');
 
         if ($spfRecords->isEmpty()) {
             return ['status' => 'invalid', 'records' => [], 'message' => 'No SPF record found.'];
@@ -73,17 +81,26 @@ class DnsHealthService
     protected function checkDmarc(string $domain): array
     {
         $records = @dns_get_record("_dmarc.{$domain}", DNS_TXT) ?: [];
-        $dmarcRecords = collect($records)
-            ->pluck('txt')
-            ->filter(fn ($txt) => str_starts_with(strtolower(trim($txt)), 'v=dmarc1'))
-            ->values();
+
+        return $this->interpretDmarcTxt($this->txtValues($records), $domain);
+    }
+
+    /**
+     * @param  array<int, mixed>  $txtValues
+     * @return array{status: string, records: array<int, string>, message: string}
+     */
+    public function interpretDmarcTxt(array $txtValues, ?string $domain = null): array
+    {
+        $dmarcRecords = $this->matchingTxt($txtValues, 'v=dmarc1');
 
         if ($dmarcRecords->isEmpty()) {
-            return ['status' => 'missing', 'records' => [], 'message' => 'No DMARC record found at _dmarc.' . $domain];
+            $host = $domain ? '_dmarc.'.$domain : '_dmarc';
+
+            return ['status' => 'missing', 'records' => [], 'message' => 'No DMARC record found at '.$host];
         }
 
-        $record = $dmarcRecords->first();
-        $hasRejectOrQuarantine = str_contains($record, 'p=reject') || str_contains($record, 'p=quarantine');
+        $record = (string) $dmarcRecords->first();
+        $hasRejectOrQuarantine = preg_match('/(?:^|;)\s*p\s*=\s*(?:reject|quarantine)\b/i', $record) === 1;
 
         return [
             'status' => $hasRejectOrQuarantine ? 'valid' : 'warning',
@@ -92,6 +109,31 @@ class DnsHealthService
                 ? 'Valid DMARC policy configured.'
                 : 'DMARC record found with p=none (monitoring only). Consider p=quarantine or p=reject.',
         ];
+    }
+
+    /**
+     * @param  array<int, mixed>  $records
+     * @return array<int, mixed>
+     */
+    private function txtValues(array $records): array
+    {
+        return array_map(
+            static fn ($record) => is_array($record) ? ($record['txt'] ?? null) : null,
+            $records
+        );
+    }
+
+    /**
+     * @param  array<int, mixed>  $txtValues
+     */
+    private function matchingTxt(array $txtValues, string $prefix): Collection
+    {
+        $needle = strtolower($prefix);
+
+        return collect($txtValues)
+            ->filter(fn ($txt) => is_string($txt) && str_starts_with(strtolower(trim($txt)), $needle))
+            ->map(fn ($txt) => trim($txt))
+            ->values();
     }
 
     protected function checkMx(string $domain): array

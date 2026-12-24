@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Contact;
 use App\Models\ContactGroup;
 use App\Models\Suppression;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -134,13 +135,37 @@ class ContactController extends Controller
             'group_id' => ['nullable', 'exists:contact_groups,id'],
         ]);
 
+        $groupId = $request->input('group_id');
+        if ($groupId) {
+            $this->assertGroupsAccessible($request->user(), [(int) $groupId]);
+        }
+
         $handle = fopen($request->file('file')->getRealPath(), 'r');
+        if ($handle === false) {
+            return response()->json(['message' => 'Unable to read the CSV file.'], 422);
+        }
+
+        try {
+            return $this->importCsvHandle($handle, $request->user(), $groupId ? (int) $groupId : null);
+        } finally {
+            fclose($handle);
+        }
+    }
+
+    /**
+     * @param  resource  $handle
+     */
+    private function importCsvHandle($handle, User $user, ?int $groupId): JsonResponse
+    {
+        $ownerId = $user->id;
         $headers = fgetcsv($handle);
         if (!$headers) {
             return response()->json(['message' => 'Empty or invalid CSV file.'], 422);
         }
 
-        $headers = array_map(fn ($h) => strtolower(trim($h)), $headers);
+        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $headers[0]) ?? '';
+        $headers = array_map(fn ($h) => strtolower(trim((string) $h)), $headers);
+        $headerCount = count($headers);
         $report = [
             'total_rows' => 0,
             'imported' => 0,
@@ -149,19 +174,21 @@ class ContactController extends Controller
             'suppressed' => 0,
         ];
 
-        $ownerId = $request->user()->id;
-        $groupId = $request->input('group_id');
-        if ($groupId) {
-            $this->assertGroupsAccessible($request->user(), [(int) $groupId]);
-        }
-
         while (($row = fgetcsv($handle)) !== false) {
             if ($row === [null] || count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
                 continue;
             }
             $report['total_rows']++;
-            $normalizedRow = array_slice(array_pad($row, count($headers), null), 0, count($headers));
-            $data = array_combine($headers, $normalizedRow);
+            if (count($row) > $headerCount) {
+                $row = array_slice($row, 0, $headerCount);
+            } else {
+                $row = array_pad($row, $headerCount, null);
+            }
+            $data = array_combine($headers, $row);
+            if (!is_array($data)) {
+                $report['invalid_emails']++;
+                continue;
+            }
             $email = strtolower(trim($data['email'] ?? ''));
 
             if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -174,12 +201,18 @@ class ContactController extends Controller
                 continue;
             }
 
-            if (Contact::where('email', $email)->exists()) {
+            $existing = Contact::withTrashed()->where('email', $email)->first();
+            if ($existing && !$existing->trashed()) {
                 $report['duplicates']++;
                 continue;
             }
 
-            $contact = Contact::create([
+            if ($existing && !$user->canManageRecord((int) $existing->owner_id)) {
+                $report['duplicates']++;
+                continue;
+            }
+
+            $attributes = [
                 'owner_id' => $ownerId,
                 'email' => $email,
                 'first_name' => $data['first_name'] ?? null,
@@ -194,7 +227,15 @@ class ContactController extends Controller
                 'consent_status' => 'opted_in',
                 'consent_source' => 'csv_import',
                 'consent_timestamp' => now(),
-            ]);
+            ];
+
+            if ($existing) {
+                $existing->restore();
+                $existing->update($attributes);
+                $contact = $existing;
+            } else {
+                $contact = Contact::create($attributes);
+            }
 
             if ($groupId) {
                 $contact->groups()->syncWithoutDetaching([$groupId]);
@@ -202,8 +243,6 @@ class ContactController extends Controller
 
             $report['imported']++;
         }
-
-        fclose($handle);
 
         return response()->json(['report' => $report]);
     }

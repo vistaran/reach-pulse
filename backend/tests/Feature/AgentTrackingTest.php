@@ -17,7 +17,7 @@ class AgentTrackingTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
         $campaign = Campaign::create([

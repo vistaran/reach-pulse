@@ -10,7 +10,6 @@ use App\Models\Contact;
 use App\Models\ContactGroup;
 use App\Models\ContactSegment;
 use App\Models\DeliverabilityAlert;
-use App\Models\Suppression;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -155,8 +154,26 @@ class CampaignSendingService
                 CampaignRecipient::insertOrIgnore($chunk);
             }
 
+            $queued = CampaignRecipient::query()
+                ->where('campaign_id', $campaign->id)
+                ->where('status', 'queued')
+                ->count();
+
+            if ($queued === 0) {
+                $campaign->update([
+                    'status' => 'failed',
+                    'pause_reason' => 'No eligible recipients were available to send.',
+                    'total_recipients' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
+                    'started_at' => $campaign->started_at ?? $now,
+                ]);
+                $shouldDispatch = false;
+
+                return;
+            }
+
             $campaign->update([
                 'status' => 'queued',
+                'pause_reason' => null,
                 'total_recipients' => CampaignRecipient::where('campaign_id', $campaign->id)->count(),
                 'started_at' => $campaign->started_at ?? $now,
             ]);
@@ -182,6 +199,32 @@ class CampaignSendingService
                     $index++;
                 }
             });
+    }
+
+    /**
+     * Send campaigns whose schedule is due. Invalid campaigns are marked failed
+     * so the scheduler does not leave them queued with nothing to send.
+     */
+    public function launchDueScheduledCampaigns(): void
+    {
+        $dueCampaigns = Campaign::query()
+            ->where('status', 'scheduled')
+            ->where('scheduled_at', '<=', now())
+            ->get();
+
+        foreach ($dueCampaigns as $campaign) {
+            $validation = $this->validateForLaunch($campaign);
+            if (! $validation['valid']) {
+                $campaign->update([
+                    'status' => 'failed',
+                    'pause_reason' => mb_substr(implode(' ', $validation['errors']), 0, 255),
+                ]);
+
+                continue;
+            }
+
+            $this->launch($campaign);
+        }
     }
 
     /**

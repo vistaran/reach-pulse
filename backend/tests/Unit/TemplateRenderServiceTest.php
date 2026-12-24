@@ -13,8 +13,8 @@ class TemplateRenderServiceTest extends TestCase
         $service = new TemplateRenderService();
         $contact = new Contact([
             'first_name' => '',
-            'last_name' => 'Sharma',
-            'email' => 'rohit@example.com',
+            'last_name' => 'Doe',
+            'email' => 'jane.doe@example.com',
             'company' => 'Acme Corp',
         ]);
 
@@ -31,7 +31,7 @@ class TemplateRenderServiceTest extends TestCase
         $service = new TemplateRenderService();
         $contact = new Contact([
             'first_name' => '<script>alert(1)</script>',
-            'email' => 'rohit@example.com',
+            'email' => 'jane.doe@example.com',
         ]);
 
         $html = '<p>Hi {{first_name}}</p><a href="{{unsubscribe_url}}">Unsubscribe</a>';

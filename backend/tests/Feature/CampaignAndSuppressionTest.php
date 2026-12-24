@@ -3,12 +3,15 @@
 namespace Tests\Feature;
 
 use App\Models\Campaign;
+use App\Models\CampaignRecipient;
 use App\Models\Contact;
 use App\Models\SenderIdentity;
 use App\Models\Suppression;
 use App\Models\User;
+use App\Services\Ses\SesService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Tests\TestCase;
 
 class CampaignAndSuppressionTest extends TestCase
@@ -19,7 +22,7 @@ class CampaignAndSuppressionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
         $activeContact = Contact::create([
@@ -59,6 +62,8 @@ class CampaignAndSuppressionTest extends TestCase
 
         $campaign->refresh();
         $this->assertEquals(1, $campaign->total_recipients);
+        $this->assertEquals(1, $campaign->attempted_count);
+        $this->assertEquals(1, $campaign->sent_count);
         $this->assertDatabaseHas('campaign_recipients', [
             'campaign_id' => $campaign->id,
             'email' => 'alice@example.com',
@@ -88,7 +93,7 @@ class CampaignAndSuppressionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $other = User::where('email', 'sales.rep@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'sales@vistaran.com')->first();
 
@@ -126,7 +131,7 @@ class CampaignAndSuppressionTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $other = User::where('email', 'sales.rep@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
 
@@ -164,5 +169,115 @@ class CampaignAndSuppressionTest extends TestCase
             'campaign_id' => $campaign->id,
             'email' => 'theirs@example.com',
         ]);
+    }
+
+    public function test_csv_import_restores_a_soft_deleted_contact(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'restored@example.com',
+            'first_name' => 'Old',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $contact->delete();
+
+        $csv = UploadedFile::fake()->createWithContent(
+            'contacts.csv',
+            "email,first_name\nrestored@example.com,New\n"
+        );
+
+        $this->actingAs($employee, 'sanctum')
+            ->post('/api/contacts/import-csv', ['file' => $csv], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('report.imported', 1)
+            ->assertJsonPath('report.duplicates', 0);
+
+        $this->assertDatabaseHas('contacts', [
+            'email' => 'restored@example.com',
+            'first_name' => 'New',
+            'deleted_at' => null,
+        ]);
+        $this->assertSame(1, Contact::where('email', 'restored@example.com')->count());
+    }
+
+    public function test_transient_ses_failure_does_not_count_as_an_attempt(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'retry@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Retry Outreach',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'draft',
+        ]);
+
+        $this->mock(SesService::class, function ($mock) {
+            $mock->shouldReceive('sendEmail')->once()->andReturn([
+                'success' => false,
+                'mock' => false,
+                'error_message' => 'Throttling',
+                'is_transient' => true,
+            ]);
+        });
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/launch")
+            ->assertOk();
+
+        $campaign->refresh();
+        $this->assertSame(0, (int) $campaign->attempted_count);
+        $this->assertSame(0, (int) $campaign->sent_count);
+        $this->assertSame('queued', CampaignRecipient::where('campaign_id', $campaign->id)->value('status'));
+        $this->assertSame(0, (int) $sender->fresh()->daily_sent);
+    }
+
+    public function test_suppression_list_is_searchable_and_paginated(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $admin = User::where('email', 'admin@vistaran.com')->first();
+
+        Suppression::create([
+            'email' => 'find-me@example.com',
+            'reason' => 'manual',
+            'status' => 'active',
+        ]);
+
+        for ($i = 0; $i < 25; $i++) {
+            Suppression::create([
+                'email' => "bulk{$i}@example.com",
+                'reason' => 'manual',
+                'status' => 'active',
+            ]);
+        }
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/suppressions?page=2')
+            ->assertOk()
+            ->assertJsonPath('per_page', 25)
+            ->assertJsonPath('current_page', 2)
+            ->assertJsonPath('total', 26)
+            ->assertJsonCount(1, 'data');
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/suppressions?search=find-me')
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.email', 'find-me@example.com');
     }
 }

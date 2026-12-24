@@ -83,7 +83,7 @@ export const SenderIdentitiesPage: React.FC = () => {
               required
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              placeholder="e.g. Vandanaba"
+              placeholder="e.g. Jane Doe"
               className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm"
             />
           </div>
