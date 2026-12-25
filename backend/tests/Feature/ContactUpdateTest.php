@@ -17,7 +17,7 @@ class ContactUpdateTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $other = User::where('email', 'sales.rep@vistaran.com')->first();
         $group = ContactGroup::create(['owner_id' => $employee->id, 'name' => 'Edited Group']);
 

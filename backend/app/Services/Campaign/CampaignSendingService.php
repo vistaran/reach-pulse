@@ -44,6 +44,10 @@ class CampaignSendingService
                 ->where('campaign_id', $campaign->id)
                 ->where('status', 'approved')
                 ->count();
+            $recipientCount += CampaignRecipient::query()
+                ->where('campaign_id', $campaign->id)
+                ->where('status', 'queued')
+                ->count();
             if ($recipientCount === 0) {
                 $errors[] = 'No approved AI drafts are waiting to send.';
             }
@@ -118,7 +122,7 @@ class CampaignSendingService
     public function launch(Campaign $campaign): void
     {
         if ($campaign->uses_ai_personalization) {
-            app(ApprovedDraftDispatchService::class)->queueApproved($campaign);
+            $this->launchAiCampaign($campaign);
 
             return;
         }
@@ -185,6 +189,56 @@ class CampaignSendingService
             return;
         }
 
+        $this->dispatchQueuedRecipients($campaign);
+    }
+
+    /**
+     * Resume queued recipients on a paused AI campaign, or queue leftover
+     * approved drafts when the campaign has not started sending yet.
+     */
+    private function launchAiCampaign(Campaign $campaign): void
+    {
+        if ($campaign->status !== 'paused') {
+            app(ApprovedDraftDispatchService::class)->queueApproved($campaign);
+
+            return;
+        }
+
+        $shouldDispatch = false;
+
+        DB::transaction(function () use ($campaign, &$shouldDispatch) {
+            $locked = Campaign::query()->whereKey($campaign->id)->lockForUpdate()->first();
+            if (!$locked || $locked->status !== 'paused') {
+                return;
+            }
+
+            $queued = CampaignRecipient::query()
+                ->where('campaign_id', $locked->id)
+                ->where('status', 'queued')
+                ->count();
+
+            if ($queued === 0) {
+                return;
+            }
+
+            $locked->update([
+                'status' => 'queued',
+                'pause_reason' => null,
+                'started_at' => $locked->started_at ?? now(),
+            ]);
+
+            $campaign->setRawAttributes($locked->fresh()->getAttributes(), true);
+            $campaign->syncOriginal();
+            $shouldDispatch = true;
+        });
+
+        if ($shouldDispatch) {
+            $this->dispatchQueuedRecipients($campaign);
+        }
+    }
+
+    private function dispatchQueuedRecipients(Campaign $campaign): void
+    {
         $rate = max(1, (int) $campaign->send_rate_per_second);
         $batchSize = max(1, (int) ($campaign->batch_size ?: 50));
         $index = 0;

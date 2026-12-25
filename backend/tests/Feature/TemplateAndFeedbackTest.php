@@ -18,7 +18,7 @@ class TemplateAndFeedbackTest extends TestCase
     public function test_csv_import_supports_sample_csv_columns_including_phone_and_website(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
 
         $csv = implode("\n", [
             'email,first_name,last_name,company,job_title,phone,website,country,city',
@@ -62,7 +62,7 @@ class TemplateAndFeedbackTest extends TestCase
     public function test_ai_template_generation_uses_grapesjs_context_and_sanitizes_html(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
 
         config([
             'ai.deepseek.api_key' => null,

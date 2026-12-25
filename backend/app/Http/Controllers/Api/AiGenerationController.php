@@ -111,6 +111,10 @@ class AiGenerationController extends Controller
     public function retryFailed(Request $request, Campaign $campaign): JsonResponse
     {
         $this->authorizeCampaign($request, $campaign);
+        if (in_array($campaign->status, ['cancelled', 'completed', 'failed'], true)) {
+            return response()->json(['message' => 'This campaign can no longer retry AI generation.'], 422);
+        }
+
         $job = $this->latestJob($campaign);
         if (!$job) {
             return response()->json(['message' => 'No AI generation job exists for this campaign.'], 404);
