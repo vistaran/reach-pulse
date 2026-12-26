@@ -47,7 +47,7 @@ class ApprovedDraftDispatchService
             abort(403, 'Forbidden. You do not have access to this campaign.');
         }
 
-        if (in_array($campaign->status, ['cancelled', 'failed', 'paused'], true)) {
+        if (in_array($campaign->status, ['cancelled', 'failed', 'paused', 'completed'], true)) {
             throw ValidationException::withMessages(['campaign' => ['This campaign is not accepting sends.']]);
         }
 
