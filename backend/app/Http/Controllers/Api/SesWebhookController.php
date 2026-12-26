@@ -87,7 +87,7 @@ class SesWebhookController extends Controller
 
     protected function handleDelivery(Campaign $campaign, CampaignRecipient $recipient, string $messageId): void
     {
-        if ($recipient->status === 'delivered') {
+        if (in_array($recipient->status, ['delivered', 'bounced', 'complained', 'rejected'], true)) {
             return;
         }
         $recipient->update(['status' => 'delivered', 'delivered_at' => now()]);
