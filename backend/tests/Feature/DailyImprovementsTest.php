@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\AiGenerationJob;
 use App\Models\Campaign;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
@@ -110,5 +111,112 @@ class DailyImprovementsTest extends TestCase
             ->assertOk();
 
         $this->assertFalse($group->contacts()->where('contacts.id', $ownContact->id)->exists());
+    }
+
+    public function test_dashboard_yesterday_range_excludes_todays_campaigns(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        $yesterday = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Yesterday Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'completed',
+            'sent_count' => 4,
+        ]);
+        $yesterday->forceFill(['created_at' => now()->subDay()->setTime(12, 0, 0)])->save();
+
+        $today = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Today Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'completed',
+            'sent_count' => 9,
+        ]);
+        $today->forceFill(['created_at' => now()->setTime(12, 0, 0)])->save();
+
+        $this->actingAs($employee, 'sanctum')
+            ->getJson('/api/dashboard?range=yesterday')
+            ->assertOk()
+            ->assertJsonPath('summary.total_sent', 4);
+    }
+
+    public function test_cancelling_a_campaign_stops_in_progress_ai_generation(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'AI Cancel Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'draft',
+            'uses_ai_personalization' => true,
+        ]);
+        $job = AiGenerationJob::create([
+            'campaign_id' => $campaign->id,
+            'created_by' => $employee->id,
+            'status' => 'running',
+            'total_contacts' => 1,
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled');
+
+        $this->assertSame('cancelled', $job->fresh()->status);
+        $this->assertNotNull($job->fresh()->completed_at);
+    }
+
+    public function test_changing_password_revokes_other_tokens_but_keeps_the_current_session(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $first = $this->postJson('/api/auth/login', [
+            'email' => 'employee@vistaran.com',
+            'password' => 'Employee@123456',
+        ])->assertOk();
+        $second = $this->postJson('/api/auth/login', [
+            'email' => 'employee@vistaran.com',
+            'password' => 'Employee@123456',
+        ])->assertOk();
+
+        $oldToken = $first->json('token');
+        $currentToken = $second->json('token');
+
+        $this->withHeader('Authorization', "Bearer {$currentToken}")
+            ->postJson('/api/auth/change-password', [
+                'current_password' => 'Employee@123456',
+                'password' => 'Employee@654321',
+                'password_confirmation' => 'Employee@654321',
+            ])
+            ->assertOk();
+
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', "Bearer {$oldToken}")
+            ->getJson('/api/auth/me')
+            ->assertUnauthorized();
+
+        $this->app['auth']->forgetGuards();
+        $this->withHeader('Authorization', "Bearer {$currentToken}")
+            ->getJson('/api/auth/me')
+            ->assertOk()
+            ->assertJsonPath('user.email', 'employee@vistaran.com');
+
+        $this->postJson('/api/auth/login', [
+            'email' => 'employee@vistaran.com',
+            'password' => 'Employee@654321',
+        ])->assertOk();
     }
 }

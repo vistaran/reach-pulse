@@ -154,6 +154,13 @@ class CampaignController extends Controller
         }
 
         $campaign->update(['status' => 'cancelled']);
+        $campaign->aiGenerationJobs()
+            ->whereIn('status', ['queued', 'running'])
+            ->update([
+                'status' => 'cancelled',
+                'completed_at' => now(),
+            ]);
+
         return response()->json(['data' => $campaign->fresh()]);
     }
 
