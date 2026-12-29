@@ -227,8 +227,12 @@ class AgentContactController extends Controller
             return ['outcome' => 'duplicate', 'contact' => $this->present($existing->load('groups:id,name', 'owner:id,email'))];
         }
 
+        if ($existing && (int) $existing->owner_id !== (int) $owner->id) {
+            return ['outcome' => 'duplicate', 'contact' => $this->present($existing->load('groups:id,name', 'owner:id,email'))];
+        }
+
         $attributes = [
-            'owner_id' => $owner->id,
+            'owner_id' => $existing?->owner_id ?? $owner->id,
             'email' => $email,
             'first_name' => $input['first_name'] ?? null,
             'last_name' => $input['last_name'] ?? null,

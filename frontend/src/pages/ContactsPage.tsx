@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
 import { Plus, Upload, Download, Search, Trash2, Pencil } from 'lucide-react';
@@ -50,7 +50,7 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.errors?.email?.[0] || err.response?.data?.message || 'Could not save contact'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Could not save contact')),
   });
 
   const deleteMutation = useMutation({
@@ -60,6 +60,7 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to delete contact')),
   });
 
   const handleDownloadSampleCsv = () => {
