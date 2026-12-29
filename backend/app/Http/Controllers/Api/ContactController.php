@@ -83,8 +83,17 @@ class ContactController extends Controller
         ];
 
         if ($existing && $existing->trashed()) {
+            if (!$request->user()->canManageRecord((int) $existing->owner_id)) {
+                throw ValidationException::withMessages([
+                    'email' => ['A contact with this email already exists.'],
+                ]);
+            }
+
             $existing->restore();
-            $existing->update($attributes);
+            $existing->update([
+                ...$attributes,
+                'owner_id' => $existing->owner_id,
+            ]);
             $contact = $existing;
         } else {
             $contact = Contact::create($attributes);

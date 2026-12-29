@@ -306,7 +306,7 @@ class ContactImportService
             $company = $this->cleanCompany($data['company'] ?? null);
 
             $attributes = [
-                'owner_id' => $ownerId,
+                'owner_id' => $existing?->owner_id ?? $ownerId,
                 'email' => $email,
                 'first_name' => $firstName,
                 'last_name' => $lastName,
