@@ -11,6 +11,7 @@ use App\Models\DeliverabilityAlert;
 use App\Models\Suppression;
 use App\Services\Campaign\CampaignSendingService;
 use App\Services\Ses\SnsMessageGuard;
+use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -77,8 +78,8 @@ class SesWebhookController extends Controller
             'bounce' => $this->handleBounce($campaign, $recipient, $messageId, $payload['bounce'] ?? [], $sendingService),
             'complaint' => $this->handleComplaint($campaign, $recipient, $messageId, $sendingService),
             'reject' => $this->handleReject($campaign, $recipient, $messageId, $payload['reject'] ?? []),
-            'open' => $this->handleOpen($campaign, $recipient, $messageId, $request),
-            'click' => $this->handleClick($campaign, $recipient, $messageId, $payload['click']['link'] ?? null, $request),
+            'open' => $this->handleOpen($campaign, $recipient, $messageId, $payload['open'] ?? [], $request),
+            'click' => $this->handleClick($campaign, $recipient, $messageId, $payload['click'] ?? [], $request),
             default => null,
         };
 
@@ -217,12 +218,18 @@ class SesWebhookController extends Controller
         ]);
     }
 
-    protected function handleOpen(Campaign $campaign, CampaignRecipient $recipient, string $messageId, Request $request): void
+    protected function handleOpen(Campaign $campaign, CampaignRecipient $recipient, string $messageId, array $open, Request $request): void
     {
+        $timestamp = isset($open['timestamp']) ? (string) $open['timestamp'] : null;
+        if ($this->isReplayedEngagement($recipient, 'open', $timestamp)) {
+            return;
+        }
+
+        $occurredAt = $this->eventOccurredAt($timestamp);
         $campaign->increment('open_count');
         $recipient->increment('open_count');
         if (is_null($recipient->opened_at)) {
-            $recipient->update(['opened_at' => now()]);
+            $recipient->update(['opened_at' => $occurredAt]);
             $campaign->increment('unique_open_count');
         }
         CampaignEvent::create([
@@ -230,18 +237,24 @@ class SesWebhookController extends Controller
             'campaign_recipient_id' => $recipient->id,
             'ses_message_id' => $messageId,
             'event_type' => 'open',
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-            'occurred_at' => now(),
+            'ip_address' => $open['ipAddress'] ?? $request->ip(),
+            'user_agent' => $open['userAgent'] ?? $request->userAgent(),
+            'occurred_at' => $occurredAt,
         ]);
     }
 
-    protected function handleClick(Campaign $campaign, CampaignRecipient $recipient, string $messageId, ?string $url, Request $request): void
+    protected function handleClick(Campaign $campaign, CampaignRecipient $recipient, string $messageId, array $click, Request $request): void
     {
+        $timestamp = isset($click['timestamp']) ? (string) $click['timestamp'] : null;
+        if ($this->isReplayedEngagement($recipient, 'click', $timestamp)) {
+            return;
+        }
+
+        $occurredAt = $this->eventOccurredAt($timestamp);
         $campaign->increment('click_count');
         $recipient->increment('click_count');
         if (is_null($recipient->clicked_at)) {
-            $recipient->update(['clicked_at' => now()]);
+            $recipient->update(['clicked_at' => $occurredAt]);
             $campaign->increment('unique_click_count');
         }
         CampaignEvent::create([
@@ -249,10 +262,42 @@ class SesWebhookController extends Controller
             'campaign_recipient_id' => $recipient->id,
             'ses_message_id' => $messageId,
             'event_type' => 'click',
-            'url' => $url,
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-            'occurred_at' => now(),
+            'url' => $click['link'] ?? null,
+            'ip_address' => $click['ipAddress'] ?? $request->ip(),
+            'user_agent' => $click['userAgent'] ?? $request->userAgent(),
+            'occurred_at' => $occurredAt,
         ]);
+    }
+
+    protected function isReplayedEngagement(CampaignRecipient $recipient, string $eventType, ?string $timestamp): bool
+    {
+        if ($timestamp === null || $timestamp === '') {
+            return false;
+        }
+
+        try {
+            $occurredAt = Carbon::parse($timestamp);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return CampaignEvent::query()
+            ->where('campaign_recipient_id', $recipient->id)
+            ->where('event_type', $eventType)
+            ->where('occurred_at', $occurredAt)
+            ->exists();
+    }
+
+    protected function eventOccurredAt(?string $timestamp): Carbon
+    {
+        if ($timestamp === null || $timestamp === '') {
+            return now();
+        }
+
+        try {
+            return Carbon::parse($timestamp);
+        } catch (\Throwable) {
+            return now();
+        }
     }
 }

@@ -232,4 +232,28 @@ class DailyImprovementsTest extends TestCase
 
         $this->assertSame('ready', $draft->fresh()->status);
     }
+
+    public function test_contact_create_rejects_email_duplicates_regardless_of_case(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+
+        Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'casey@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/contacts', [
+                'email' => 'Casey@Example.com',
+                'first_name' => 'Casey',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        $this->assertEquals(1, Contact::whereRaw('LOWER(email) = ?', ['casey@example.com'])->count());
+    }
 }
