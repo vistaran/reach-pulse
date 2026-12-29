@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
 import { Plus, Upload, Download, Search, Trash2, Pencil } from 'lucide-react';
@@ -50,7 +50,7 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.errors?.email?.[0] || err.response?.data?.message || 'Could not save contact'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Could not save contact')),
   });
 
   const deleteMutation = useMutation({
@@ -60,6 +60,7 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to delete contact')),
   });
 
   const handleDownloadSampleCsv = () => {
@@ -99,7 +100,7 @@ export const ContactsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['contacts'] });
       qc.invalidateQueries({ queryKey: ['groups'] });
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'CSV import failed');
+      toast.error(err.response?.data?.message || 'Import failed');
     } finally {
       if (csvInputRef.current) {
         csvInputRef.current.value = '';
@@ -112,7 +113,7 @@ export const ContactsPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-slate-900">Contacts</h1>
-          <p className="text-sm text-slate-500">Manage recipients, group memberships, and CSV imports</p>
+          <p className="text-sm text-slate-500">Manage recipients, group memberships, and CSV / Excel imports</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -125,8 +126,14 @@ export const ContactsPage: React.FC = () => {
           </button>
           <label className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-md cursor-pointer">
             <Upload className="w-4 h-4" />
-            Import CSV
-            <input ref={csvInputRef} type="file" accept=".csv,text/csv" onChange={handleCsvUpload} className="hidden" />
+            Import CSV / Excel
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={handleCsvUpload}
+              className="hidden"
+            />
           </label>
           <button
             onClick={() => {

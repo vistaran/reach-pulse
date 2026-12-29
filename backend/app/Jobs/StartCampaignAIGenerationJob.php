@@ -30,6 +30,11 @@ class StartCampaignAIGenerationJob implements ShouldQueue
         if (!$job || !$job->campaign || in_array($job->status, ['cancelled', 'failed'], true)) {
             return;
         }
+        if (in_array($job->campaign->status, ['cancelled', 'completed', 'failed'], true)) {
+            $job->update(['status' => 'cancelled', 'completed_at' => now()]);
+
+            return;
+        }
 
         $job->update(['status' => 'running', 'started_at' => $job->started_at ?? now()]);
         $keys = [];

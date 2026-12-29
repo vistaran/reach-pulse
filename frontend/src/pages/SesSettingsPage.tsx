@@ -1,6 +1,6 @@
 import React from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { toast } from 'sonner';
 import { RefreshCw } from 'lucide-react';
@@ -25,6 +25,7 @@ export const SesSettingsPage: React.FC = () => {
       toast.success('AWS SES quota synced');
       qc.invalidateQueries({ queryKey: ['ses-settings'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to sync SES quota')),
   });
 
   return (

@@ -30,4 +30,30 @@ api.interceptors.response.use(
   }
 );
 
+export function apiErrorMessage(error: unknown, fallback: string): string {
+  const data = (error as { response?: { data?: any } })?.response?.data;
+  if (!data) return fallback;
+
+  if (Array.isArray(data.errors) && typeof data.errors[0] === 'string' && data.errors[0]) {
+    return data.errors[0];
+  }
+
+  if (data.errors && typeof data.errors === 'object') {
+    for (const value of Object.values(data.errors)) {
+      if (Array.isArray(value) && typeof value[0] === 'string' && value[0]) {
+        return value[0];
+      }
+      if (typeof value === 'string' && value) {
+        return value;
+      }
+    }
+  }
+
+  if (typeof data.message === 'string' && data.message.trim() && data.message !== 'The given data was invalid.') {
+    return data.message;
+  }
+
+  return fallback;
+}
+
 export default api;
