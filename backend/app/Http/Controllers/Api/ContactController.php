@@ -6,11 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Contact;
 use App\Models\ContactGroup;
 use App\Models\Suppression;
-use App\Models\User;
+use App\Services\ContactImportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 class ContactController extends Controller
 {
@@ -41,10 +42,14 @@ class ContactController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'first_name' => ['nullable', 'string', 'max:255'],
             'last_name' => ['nullable', 'string', 'max:255'],
-            'email' => ['required', 'email', Rule::unique('contacts', 'email')->whereNull('deleted_at')],
+            'email' => ['required', 'email'],
             'company' => ['nullable', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
@@ -57,7 +62,14 @@ class ContactController extends Controller
 
         $this->assertGroupsAccessible($request->user(), $validated['group_ids'] ?? []);
 
-        $email = strtolower(trim($validated['email']));
+        $email = $validated['email'];
+        $existing = Contact::withTrashed()->whereRaw('LOWER(email) = ?', [$email])->first();
+        if ($existing && !$existing->trashed()) {
+            throw ValidationException::withMessages([
+                'email' => ['The email has already been taken.'],
+            ]);
+        }
+
         $isSuppressed = Suppression::isSuppressed($email);
 
         $attributes = [
@@ -70,11 +82,19 @@ class ContactController extends Controller
             'consent_timestamp' => now(),
         ];
 
-        $trashed = Contact::onlyTrashed()->where('email', $email)->first();
-        if ($trashed) {
-            $trashed->restore();
-            $trashed->update($attributes);
-            $contact = $trashed;
+        if ($existing && $existing->trashed()) {
+            if (!$request->user()->canManageRecord((int) $existing->owner_id)) {
+                throw ValidationException::withMessages([
+                    'email' => ['A contact with this email already exists.'],
+                ]);
+            }
+
+            $existing->restore();
+            $existing->update([
+                ...$attributes,
+                'owner_id' => $existing->owner_id,
+            ]);
+            $contact = $existing;
         } else {
             $contact = Contact::create($attributes);
         }
@@ -143,10 +163,10 @@ class ContactController extends Controller
         return response()->json(['data' => $contact->fresh()->load('groups:id,name')]);
     }
 
-    public function importCsv(Request $request): JsonResponse
+    public function importCsv(Request $request, ContactImportService $importService): JsonResponse
     {
         $request->validate([
-            'file' => ['required', 'file', 'mimes:csv,txt', 'max:10240'],
+            'file' => ['required', 'file', 'mimes:csv,txt,xlsx', 'max:10240'],
             'group_id' => ['nullable', 'exists:contact_groups,id'],
         ]);
 
@@ -155,111 +175,17 @@ class ContactController extends Controller
             $this->assertGroupsAccessible($request->user(), [(int) $groupId]);
         }
 
-        $handle = fopen($request->file('file')->getRealPath(), 'r');
-        if ($handle === false) {
-            return response()->json(['message' => 'Unable to read the CSV file.'], 422);
-        }
-
         try {
-            return $this->importCsvHandle($handle, $request->user(), $groupId ? (int) $groupId : null);
-        } finally {
-            fclose($handle);
+            $report = $importService->importFile(
+                $request->file('file'),
+                $request->user(),
+                $groupId ? (int) $groupId : null
+            );
+
+            return response()->json(['report' => $report]);
+        } catch (RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         }
-    }
-
-    /**
-     * @param  resource  $handle
-     */
-    private function importCsvHandle($handle, User $user, ?int $groupId): JsonResponse
-    {
-        $ownerId = $user->id;
-        $headers = fgetcsv($handle);
-        if (!$headers) {
-            return response()->json(['message' => 'Empty or invalid CSV file.'], 422);
-        }
-
-        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $headers[0]) ?? '';
-        $headers = array_map(fn ($h) => strtolower(trim((string) $h)), $headers);
-        $headerCount = count($headers);
-        $report = [
-            'total_rows' => 0,
-            'imported' => 0,
-            'duplicates' => 0,
-            'invalid_emails' => 0,
-            'suppressed' => 0,
-        ];
-
-        while (($row = fgetcsv($handle)) !== false) {
-            if ($row === [null] || count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
-                continue;
-            }
-            $report['total_rows']++;
-            if (count($row) > $headerCount) {
-                $row = array_slice($row, 0, $headerCount);
-            } else {
-                $row = array_pad($row, $headerCount, null);
-            }
-            $data = array_combine($headers, $row);
-            if (!is_array($data)) {
-                $report['invalid_emails']++;
-                continue;
-            }
-            $email = strtolower(trim($data['email'] ?? ''));
-
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $report['invalid_emails']++;
-                continue;
-            }
-
-            if (Suppression::isSuppressed($email)) {
-                $report['suppressed']++;
-                continue;
-            }
-
-            $existing = Contact::withTrashed()->where('email', $email)->first();
-            if ($existing && !$existing->trashed()) {
-                $report['duplicates']++;
-                continue;
-            }
-
-            if ($existing && !$user->canManageRecord((int) $existing->owner_id)) {
-                $report['duplicates']++;
-                continue;
-            }
-
-            $attributes = [
-                'owner_id' => $ownerId,
-                'email' => $email,
-                'first_name' => $data['first_name'] ?? null,
-                'last_name' => $data['last_name'] ?? null,
-                'company' => $data['company'] ?? null,
-                'job_title' => $data['job_title'] ?? null,
-                'phone' => $data['phone'] ?? null,
-                'website' => $data['website'] ?? null,
-                'country' => $data['country'] ?? null,
-                'city' => $data['city'] ?? null,
-                'status' => 'active',
-                'consent_status' => 'opted_in',
-                'consent_source' => 'csv_import',
-                'consent_timestamp' => now(),
-            ];
-
-            if ($existing) {
-                $existing->restore();
-                $existing->update($attributes);
-                $contact = $existing;
-            } else {
-                $contact = Contact::create($attributes);
-            }
-
-            if ($groupId) {
-                $contact->groups()->syncWithoutDetaching([$groupId]);
-            }
-
-            $report['imported']++;
-        }
-
-        return response()->json(['report' => $report]);
     }
 
     public function destroy(Request $request, Contact $contact): JsonResponse

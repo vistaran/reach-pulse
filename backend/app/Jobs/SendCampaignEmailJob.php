@@ -40,7 +40,7 @@ class SendCampaignEmailJob implements ShouldQueue
             return;
         }
 
-        if (in_array($campaign->status, ['paused', 'cancelled', 'failed'], true)) {
+        if (in_array($campaign->status, ['paused', 'cancelled', 'failed', 'completed'], true)) {
             return;
         }
 

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
+import { QueryError } from '@/components/ui/QueryError';
 import { toast } from 'sonner';
 import { Plus, Trash2, Users, UserPlus, X } from 'lucide-react';
 
@@ -12,7 +13,7 @@ export const GroupsPage: React.FC = () => {
   const [selectedContactId, setSelectedContactId] = useState('');
   const [memberSearch, setMemberSearch] = useState('');
 
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['groups'],
     queryFn: async () => (await api.get('/groups')).data.data,
   });
@@ -37,6 +38,7 @@ export const GroupsPage: React.FC = () => {
       setDescription('');
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to create group')),
   });
 
   const addMemberMutation = useMutation({
@@ -49,6 +51,7 @@ export const GroupsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['groups'] });
       qc.invalidateQueries({ queryKey: ['contacts'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to add contact to group')),
   });
 
   const removeMemberMutation = useMutation({
@@ -60,6 +63,7 @@ export const GroupsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['groups'] });
       qc.invalidateQueries({ queryKey: ['contacts'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to remove contact from group')),
   });
 
   const deleteMutation = useMutation({
@@ -68,6 +72,7 @@ export const GroupsPage: React.FC = () => {
       toast.success('Group deleted');
       qc.invalidateQueries({ queryKey: ['groups'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to delete group')),
   });
 
   return (
@@ -102,6 +107,9 @@ export const GroupsPage: React.FC = () => {
         </button>
       </form>
 
+      {isError ? (
+        <QueryError message="Could not load groups." onRetry={() => refetch()} />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {data?.map((g: any) => (
           <div key={g.id} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
@@ -134,6 +142,7 @@ export const GroupsPage: React.FC = () => {
           </div>
         ))}
       </div>
+      )}
 
       {activeGroup && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">

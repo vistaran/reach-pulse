@@ -214,7 +214,7 @@ class AiEmailGenerationTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
         $admin = User::where('email', 'admin@vistaran.com')->first();
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
 
         $this->actingAs($employee, 'sanctum')->getJson('/api/settings/ai')->assertForbidden();
 
@@ -239,7 +239,7 @@ class AiEmailGenerationTest extends TestCase
     private function campaignWithContact(): array
     {
         $this->seed(DatabaseSeeder::class);
-        $employee = User::where('email', 'vandanaba@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
         $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
         $contact = Contact::create([
             'owner_id' => $employee->id,

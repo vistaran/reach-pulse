@@ -28,6 +28,9 @@ class DashboardController extends Controller
         };
 
         $campaignQuery = Campaign::query()->where('created_at', '>=', $startDate);
+        if ($range === 'yesterday') {
+            $campaignQuery->where('created_at', '<', Carbon::today());
+        }
 
         $ownerIds = $user->accessibleOwnerIds();
         if ($ownerIds !== null) {
@@ -64,7 +67,12 @@ class DashboardController extends Controller
             ->get();
 
         $sesAccount = AwsSesAccount::where('is_default', true)->first();
-        $alerts = DeliverabilityAlert::where('is_resolved', false)->latest()->limit(5)->get();
+        $alerts = DeliverabilityAlert::query()
+            ->visibleTo($user)
+            ->where('is_resolved', false)
+            ->latest()
+            ->limit(5)
+            ->get();
 
         return response()->json([
             'summary' => [

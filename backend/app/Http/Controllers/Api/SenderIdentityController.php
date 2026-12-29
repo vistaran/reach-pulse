@@ -5,9 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\AwsSesAccount;
 use App\Models\SenderIdentity;
+use App\Models\User;
 use App\Services\Ses\SesService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class SenderIdentityController extends Controller
 {
@@ -28,14 +30,32 @@ class SenderIdentityController extends Controller
 
     public function store(Request $request, SesService $sesService): JsonResponse
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+        if ($request->filled('reply_to_email')) {
+            $request->merge([
+                'reply_to_email' => strtolower(trim((string) $request->input('reply_to_email'))),
+            ]);
+        }
+
         $validated = $request->validate([
             'display_name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'email', 'unique:sender_identities,email'],
+            'email' => ['required', 'email'],
             'reply_to_email' => ['nullable', 'email'],
             'daily_limit' => ['integer', 'min:1', 'max:100000'],
             'user_ids' => ['array'],
             'user_ids.*' => ['exists:users,id'],
         ]);
+
+        if (SenderIdentity::withTrashed()->whereRaw('LOWER(email) = ?', [$validated['email']])->exists()) {
+            throw ValidationException::withMessages([
+                'email' => ['The email has already been taken.'],
+            ]);
+        }
+
+        $user = $request->user();
+        $userIds = $this->resolveAssignedUserIds($user, $validated['user_ids'] ?? []);
 
         $sesAccount = AwsSesAccount::where('is_default', true)->firstOrFail();
         $verifyResult = $sesService->verifyEmailIdentity($sesAccount, $validated['email']);
@@ -43,16 +63,14 @@ class SenderIdentityController extends Controller
         $sender = SenderIdentity::create([
             'aws_ses_account_id' => $sesAccount->id,
             'display_name' => $validated['display_name'],
-            'email' => strtolower($validated['email']),
-            'reply_to_email' => $validated['reply_to_email'] ?? strtolower($validated['email']),
+            'email' => $validated['email'],
+            'reply_to_email' => $validated['reply_to_email'] ?? $validated['email'],
             'daily_limit' => $validated['daily_limit'] ?? 1000,
             'verification_status' => $verifyResult['verification_status'] ?? 'pending',
             'status' => 'active',
         ]);
 
-        if (!empty($validated['user_ids'])) {
-            $sender->users()->sync($validated['user_ids']);
-        }
+        $sender->users()->sync($userIds);
 
         return response()->json([
             'message' => 'Sender identity added. It will be verified in a few minutes.',
@@ -86,5 +104,32 @@ class SenderIdentityController extends Controller
     {
         $senderIdentity->delete();
         return response()->json(['message' => 'Sender identity deleted.']);
+    }
+
+    /**
+     * @param  array<int, mixed>  $userIds
+     * @return array<int>
+     */
+    private function resolveAssignedUserIds(User $user, array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_map('intval', $userIds)));
+        if ($userIds === []) {
+            return [(int) $user->id];
+        }
+
+        if ($user->isSuperAdmin()) {
+            return $userIds;
+        }
+
+        $allowed = $user->accessibleOwnerIds() ?? [];
+        foreach ($userIds as $userId) {
+            if (!in_array($userId, $allowed, true)) {
+                throw ValidationException::withMessages([
+                    'user_ids' => ['You can only assign sender identities to yourself or your team.'],
+                ]);
+            }
+        }
+
+        return $userIds;
     }
 }
