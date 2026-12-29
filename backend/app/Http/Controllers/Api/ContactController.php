@@ -10,6 +10,7 @@ use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ContactController extends Controller
 {
@@ -91,10 +92,14 @@ class ContactController extends Controller
             abort(403, 'Forbidden. You do not have access to this contact.');
         }
 
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'first_name' => ['nullable', 'string', 'max:255'],
             'last_name' => ['nullable', 'string', 'max:255'],
-            'email' => ['required', 'email', Rule::unique('contacts', 'email')->ignore($contact->id)],
+            'email' => ['required', 'email'],
             'company' => ['nullable', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
@@ -107,7 +112,17 @@ class ContactController extends Controller
 
         $this->assertGroupsAccessible($request->user(), $validated['group_ids'] ?? []);
 
-        $email = strtolower(trim($validated['email']));
+        $email = $validated['email'];
+        $duplicate = Contact::withTrashed()
+            ->whereRaw('LOWER(email) = ?', [$email])
+            ->where('id', '!=', $contact->id)
+            ->exists();
+        if ($duplicate) {
+            throw ValidationException::withMessages([
+                'email' => ['The email has already been taken.'],
+            ]);
+        }
+
         $attributes = [
             ...$validated,
             'email' => $email,

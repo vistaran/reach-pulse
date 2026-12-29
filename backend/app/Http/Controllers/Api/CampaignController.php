@@ -9,6 +9,7 @@ use App\Models\ContactSegment;
 use App\Models\User;
 use App\Services\Campaign\CampaignSendingService;
 use App\Services\Campaign\TrackingSummary;
+use App\Support\HtmlSanitizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -51,7 +52,7 @@ class CampaignController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, HtmlSanitizer $sanitizer): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -78,8 +79,14 @@ class CampaignController extends Controller
         $this->assertOwnedIds($user, ContactGroup::class, $validated['exclude_group_ids'] ?? [], 'exclude_group_ids');
         $this->assertOwnedIds($user, ContactSegment::class, $validated['target_segment_ids'] ?? [], 'target_segment_ids');
 
+        $html = $sanitizer->sanitizeEmailTemplate($validated['html_content']);
+        if ($html === '') {
+            return response()->json(['message' => 'The campaign HTML is empty after safety checks.'], 422);
+        }
+
         $campaign = Campaign::create([
             ...$validated,
+            'html_content' => $html,
             'user_id' => $request->user()->id,
             'status' => !empty($validated['scheduled_at']) ? 'scheduled' : 'draft',
         ]);

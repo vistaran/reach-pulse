@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\EmailTemplate;
 use App\Services\Ai\AiConfig;
 use App\Services\Email\AiTemplateGeneratorService;
+use App\Support\HtmlSanitizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -28,7 +29,7 @@ class EmailTemplateController extends Controller
         return response()->json(['data' => $query->latest()->get()]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, HtmlSanitizer $sanitizer): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -40,8 +41,14 @@ class EmailTemplateController extends Controller
             'is_draft' => ['boolean'],
         ]);
 
+        $html = $this->sanitizeTemplateHtml($sanitizer, $validated['html_content']);
+        if ($html === null) {
+            return response()->json(['message' => 'The template HTML is empty after safety checks.'], 422);
+        }
+
         $template = EmailTemplate::create([
             ...$validated,
+            'html_content' => $html,
             'owner_id' => $request->user()->id,
             'category' => $validated['category'] ?? 'general',
         ]);
@@ -49,7 +56,7 @@ class EmailTemplateController extends Controller
         return response()->json(['data' => $template], 201);
     }
 
-    public function update(Request $request, EmailTemplate $emailTemplate): JsonResponse
+    public function update(Request $request, EmailTemplate $emailTemplate, HtmlSanitizer $sanitizer): JsonResponse
     {
         $this->authorizeTemplate($request, $emailTemplate);
 
@@ -63,12 +70,20 @@ class EmailTemplateController extends Controller
             'is_draft' => ['boolean'],
         ]);
 
+        if (array_key_exists('html_content', $validated)) {
+            $html = $this->sanitizeTemplateHtml($sanitizer, $validated['html_content']);
+            if ($html === null) {
+                return response()->json(['message' => 'The template HTML is empty after safety checks.'], 422);
+            }
+            $validated['html_content'] = $html;
+        }
+
         $emailTemplate->update($validated);
 
         return response()->json(['data' => $emailTemplate->fresh()]);
     }
 
-    public function duplicate(Request $request, EmailTemplate $emailTemplate): JsonResponse
+    public function duplicate(Request $request, EmailTemplate $emailTemplate, HtmlSanitizer $sanitizer): JsonResponse
     {
         $user = $request->user();
         $canView = $user->canManageRecord((int) $emailTemplate->owner_id) || !$emailTemplate->is_draft;
@@ -76,9 +91,15 @@ class EmailTemplateController extends Controller
             abort(403, 'Forbidden. You do not have access to this template.');
         }
 
+        $html = $this->sanitizeTemplateHtml($sanitizer, (string) $emailTemplate->html_content);
+        if ($html === null) {
+            return response()->json(['message' => 'The template HTML is empty after safety checks.'], 422);
+        }
+
         $clone = $emailTemplate->replicate();
         $clone->owner_id = $request->user()->id;
         $clone->name = $emailTemplate->name . ' (Copy)';
+        $clone->html_content = $html;
         $clone->is_draft = true;
         $clone->save();
 
@@ -138,5 +159,12 @@ class EmailTemplateController extends Controller
         if (!$request->user()->canManageRecord((int) $emailTemplate->owner_id)) {
             abort(403, 'Forbidden. You do not have access to this template.');
         }
+    }
+
+    private function sanitizeTemplateHtml(HtmlSanitizer $sanitizer, string $html): ?string
+    {
+        $clean = $sanitizer->sanitizeEmailTemplate($html);
+
+        return $clean === '' ? null : $clean;
     }
 }

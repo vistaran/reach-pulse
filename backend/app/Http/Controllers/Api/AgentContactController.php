@@ -160,8 +160,12 @@ class AgentContactController extends Controller
                     $query->whereIn('id', $ids);
                 }
                 if ($emails !== []) {
-                    $method = $ids === [] ? 'whereIn' : 'orWhereIn';
-                    $query->{$method}('email', $emails);
+                    $method = $ids === [] ? 'where' : 'orWhere';
+                    $query->{$method}(function ($emailQuery) use ($emails) {
+                        foreach ($emails as $index => $email) {
+                            $emailQuery->{$index === 0 ? 'whereRaw' : 'orWhereRaw'}('LOWER(email) = ?', [$email]);
+                        }
+                    });
                 }
             })
             ->get();
@@ -218,7 +222,7 @@ class AgentContactController extends Controller
             return ['outcome' => 'suppressed', 'contact' => null];
         }
 
-        $existing = Contact::withTrashed()->where('email', $email)->first();
+        $existing = Contact::withTrashed()->whereRaw('LOWER(email) = ?', [$email])->first();
         if ($existing && !$existing->trashed()) {
             if ($group) {
                 $existing->groups()->syncWithoutDetaching([$group->id]);
@@ -262,7 +266,7 @@ class AgentContactController extends Controller
     private function findOwner(string $email): User
     {
         $owner = User::query()
-            ->where('email', strtolower(trim($email)))
+            ->whereRaw('LOWER(email) = ?', [strtolower(trim($email))])
             ->where('status', 'active')
             ->first();
 
