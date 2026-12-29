@@ -291,7 +291,7 @@ class ContactImportService
                 continue;
             }
 
-            $existing = Contact::withTrashed()->where('email', $email)->first();
+            $existing = Contact::withTrashed()->whereRaw('LOWER(email) = ?', [$email])->first();
             if ($existing && !$existing->trashed()) {
                 $report['duplicates']++;
                 continue;

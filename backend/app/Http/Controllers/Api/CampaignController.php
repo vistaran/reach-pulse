@@ -107,9 +107,9 @@ class CampaignController extends Controller
     {
         $this->authorizeCampaign($request, $campaign);
 
-        if (!in_array($campaign->status, ['draft', 'scheduled', 'paused'], true)) {
+        if (!in_array($campaign->status, ['draft', 'scheduled', 'paused', 'failed'], true)) {
             return response()->json([
-                'message' => 'Only draft, scheduled, or paused campaigns can be launched.',
+                'message' => 'Only draft, scheduled, paused, or failed campaigns can be launched.',
             ], 422);
         }
 

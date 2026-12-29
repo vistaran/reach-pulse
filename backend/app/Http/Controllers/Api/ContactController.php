@@ -10,6 +10,7 @@ use App\Services\ContactImportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class ContactController extends Controller
@@ -41,10 +42,14 @@ class ContactController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $request->merge([
+            'email' => strtolower(trim((string) $request->input('email', ''))),
+        ]);
+
         $validated = $request->validate([
             'first_name' => ['nullable', 'string', 'max:255'],
             'last_name' => ['nullable', 'string', 'max:255'],
-            'email' => ['required', 'email', Rule::unique('contacts', 'email')->whereNull('deleted_at')],
+            'email' => ['required', 'email'],
             'company' => ['nullable', 'string', 'max:255'],
             'job_title' => ['nullable', 'string', 'max:255'],
             'phone' => ['nullable', 'string', 'max:50'],
@@ -57,7 +62,14 @@ class ContactController extends Controller
 
         $this->assertGroupsAccessible($request->user(), $validated['group_ids'] ?? []);
 
-        $email = strtolower(trim($validated['email']));
+        $email = $validated['email'];
+        $existing = Contact::withTrashed()->whereRaw('LOWER(email) = ?', [$email])->first();
+        if ($existing && !$existing->trashed()) {
+            throw ValidationException::withMessages([
+                'email' => ['The email has already been taken.'],
+            ]);
+        }
+
         $isSuppressed = Suppression::isSuppressed($email);
 
         $attributes = [
@@ -70,11 +82,10 @@ class ContactController extends Controller
             'consent_timestamp' => now(),
         ];
 
-        $trashed = Contact::onlyTrashed()->where('email', $email)->first();
-        if ($trashed) {
-            $trashed->restore();
-            $trashed->update($attributes);
-            $contact = $trashed;
+        if ($existing && $existing->trashed()) {
+            $existing->restore();
+            $existing->update($attributes);
+            $contact = $existing;
         } else {
             $contact = Contact::create($attributes);
         }
