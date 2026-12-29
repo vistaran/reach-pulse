@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\AiGenerationJob;
 use App\Models\Campaign;
+use App\Models\CampaignEmailDraft;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
 use App\Models\ContactGroup;
@@ -110,5 +112,124 @@ class DailyImprovementsTest extends TestCase
             ->assertOk();
 
         $this->assertFalse($group->contacts()->where('contacts.id', $ownContact->id)->exists());
+    }
+
+    public function test_paused_ai_campaign_can_resume_queued_recipients(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'first_name' => 'Ada',
+            'email' => 'resume-ai@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Paused AI Outreach',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'paused',
+            'pause_reason' => 'Paused by user',
+            'uses_ai_personalization' => true,
+            'total_recipients' => 1,
+        ]);
+
+        $draft = CampaignEmailDraft::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'subject' => 'Freight timing',
+            'email_body' => '<p>Hi Ada,</p><p>Your freight services caught my eye.</p>',
+            'status' => 'queued',
+            'quality_review' => ['status' => 'approved', 'score' => 90],
+        ]);
+
+        CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'email' => 'resume-ai@example.com',
+            'subject_override' => $draft->subject,
+            'html_override' => $draft->email_body,
+            'ai_draft_id' => $draft->id,
+            'status' => 'queued',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/launch")
+            ->assertOk();
+
+        $campaign->refresh();
+        $this->assertContains($campaign->status, ['queued', 'sending', 'completed']);
+        $this->assertNull($campaign->pause_reason);
+        $this->assertSame('sent', CampaignRecipient::where('campaign_id', $campaign->id)->value('status'));
+        $this->assertSame('sent', $draft->fresh()->status);
+    }
+
+    public function test_cancelled_campaign_cannot_retry_or_regenerate_ai_drafts(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'first_name' => 'Ada',
+            'email' => 'cancelled-ai@example.com',
+            'company' => 'Example Logistics',
+            'website' => 'https://1.1.1.1',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Cancelled AI Outreach',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'cancelled',
+            'uses_ai_personalization' => true,
+        ]);
+
+        $job = AiGenerationJob::create([
+            'campaign_id' => $campaign->id,
+            'created_by' => $employee->id,
+            'status' => 'completed',
+            'total_contacts' => 1,
+            'total_failed' => 1,
+        ]);
+
+        $draft = CampaignEmailDraft::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'generation_job_id' => $job->id,
+            'research_key' => 'domain:1.1.1.1',
+            'subject' => 'Freight timing',
+            'email_body' => '<p>Hi Ada,</p><p>Draft body.</p>',
+            'status' => 'generation_failed',
+            'error_message' => 'Writer failed.',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/ai-generation/retry-failed")
+            ->assertStatus(422);
+
+        $this->assertSame('generation_failed', $draft->fresh()->status);
+        $this->assertSame('completed', $job->fresh()->status);
+
+        $draft->update(['status' => 'ready']);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaign-email-drafts/{$draft->id}/regenerate", [
+                'feedback' => 'Make this shorter.',
+            ])
+            ->assertStatus(422);
+
+        $this->assertSame('ready', $draft->fresh()->status);
     }
 }
