@@ -120,6 +120,9 @@ class CampaignEmailDraftController extends Controller
     public function regenerate(Request $request, CampaignEmailDraft $draft): JsonResponse
     {
         $this->authorizeDraft($request, $draft);
+        if (in_array($draft->campaign->status, ['cancelled', 'completed', 'failed'], true)) {
+            return response()->json(['message' => 'This campaign can no longer regenerate drafts.'], 422);
+        }
         if (in_array($draft->status, ['queued', 'sent'], true)) {
             return response()->json(['message' => 'This draft has already been queued for sending.'], 422);
         }

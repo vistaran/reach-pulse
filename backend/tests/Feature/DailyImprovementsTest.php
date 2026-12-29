@@ -2,14 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendCampaignEmailJob;
 use App\Models\AiGenerationJob;
 use App\Models\Campaign;
+use App\Models\CampaignEmailDraft;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
 use App\Models\ContactGroup;
+use App\Models\EmailTemplate;
 use App\Models\SenderIdentity;
 use App\Models\Suppression;
 use App\Models\User;
+use App\Services\Ses\SesService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -111,6 +115,446 @@ class DailyImprovementsTest extends TestCase
             ->assertOk();
 
         $this->assertFalse($group->contacts()->where('contacts.id', $ownContact->id)->exists());
+    }
+
+    public function test_paused_ai_campaign_can_resume_queued_recipients(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'first_name' => 'Ada',
+            'email' => 'resume-ai@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Paused AI Outreach',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'paused',
+            'pause_reason' => 'Paused by user',
+            'uses_ai_personalization' => true,
+            'total_recipients' => 1,
+        ]);
+
+        $draft = CampaignEmailDraft::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'subject' => 'Freight timing',
+            'email_body' => '<p>Hi Ada,</p><p>Your freight services caught my eye.</p>',
+            'status' => 'queued',
+            'quality_review' => ['status' => 'approved', 'score' => 90],
+        ]);
+
+        CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'email' => 'resume-ai@example.com',
+            'subject_override' => $draft->subject,
+            'html_override' => $draft->email_body,
+            'ai_draft_id' => $draft->id,
+            'status' => 'queued',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/launch")
+            ->assertOk();
+
+        $campaign->refresh();
+        $this->assertContains($campaign->status, ['queued', 'sending', 'completed']);
+        $this->assertNull($campaign->pause_reason);
+        $this->assertSame('sent', CampaignRecipient::where('campaign_id', $campaign->id)->value('status'));
+        $this->assertSame('sent', $draft->fresh()->status);
+    }
+
+    public function test_cancelled_campaign_cannot_retry_or_regenerate_ai_drafts(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'first_name' => 'Ada',
+            'email' => 'cancelled-ai@example.com',
+            'company' => 'Example Logistics',
+            'website' => 'https://1.1.1.1',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Cancelled AI Outreach',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'cancelled',
+            'uses_ai_personalization' => true,
+        ]);
+
+        $job = AiGenerationJob::create([
+            'campaign_id' => $campaign->id,
+            'created_by' => $employee->id,
+            'status' => 'completed',
+            'total_contacts' => 1,
+            'total_failed' => 1,
+        ]);
+
+        $draft = CampaignEmailDraft::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'generation_job_id' => $job->id,
+            'research_key' => 'domain:1.1.1.1',
+            'subject' => 'Freight timing',
+            'email_body' => '<p>Hi Ada,</p><p>Draft body.</p>',
+            'status' => 'generation_failed',
+            'error_message' => 'Writer failed.',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/ai-generation/retry-failed")
+            ->assertStatus(422);
+
+        $this->assertSame('generation_failed', $draft->fresh()->status);
+        $this->assertSame('completed', $job->fresh()->status);
+
+        $draft->update(['status' => 'ready']);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaign-email-drafts/{$draft->id}/regenerate", [
+                'feedback' => 'Make this shorter.',
+            ])
+            ->assertStatus(422);
+
+        $this->assertSame('ready', $draft->fresh()->status);
+    }
+
+    public function test_contact_create_rejects_email_duplicates_regardless_of_case(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+
+        Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'casey@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/contacts', [
+                'email' => 'Casey@Example.com',
+                'first_name' => 'Casey',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        $this->assertEquals(1, Contact::whereRaw('LOWER(email) = ?', ['casey@example.com'])->count());
+    }
+
+    public function test_employee_cannot_attach_another_users_draft_template_to_a_campaign(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $other = User::where('email', 'sales.rep@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        $foreignDraft = EmailTemplate::create([
+            'owner_id' => $other->id,
+            'name' => 'Private Draft',
+            'subject' => 'Secret',
+            'html_content' => '<p>Secret draft</p>',
+            'is_draft' => true,
+        ]);
+
+        $published = EmailTemplate::create([
+            'owner_id' => $other->id,
+            'name' => 'Shared Published',
+            'subject' => 'Hello',
+            'html_content' => '<p>Shared</p>',
+            'is_draft' => false,
+        ]);
+
+        $payload = [
+            'name' => 'Template Access Campaign',
+            'sender_identity_id' => $sender->id,
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+        ];
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/campaigns', [...$payload, 'email_template_id' => $foreignDraft->id])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['email_template_id']);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/campaigns', [...$payload, 'email_template_id' => $published->id])
+            ->assertCreated()
+            ->assertJsonPath('data.email_template_id', $published->id);
+    }
+
+    public function test_employee_can_restore_their_own_soft_deleted_contact(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'restore-me@example.com',
+            'first_name' => 'Old',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $contact->delete();
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/contacts', [
+                'email' => 'restore-me@example.com',
+                'first_name' => 'New',
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.email', 'restore-me@example.com')
+            ->assertJsonPath('data.first_name', 'New')
+            ->assertJsonPath('data.owner_id', $employee->id);
+
+        $this->assertSame(1, Contact::where('email', 'restore-me@example.com')->count());
+        $this->assertNull(Contact::where('email', 'restore-me@example.com')->first()->deleted_at);
+    }
+
+    public function test_employee_cannot_restore_another_owners_soft_deleted_contact(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $other = User::where('email', 'sales.rep@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $other->id,
+            'email' => 'taken@example.com',
+            'first_name' => 'Taken',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $contact->delete();
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/contacts', [
+                'email' => 'taken@example.com',
+                'first_name' => 'Hijack',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['email']);
+
+        $trashed = Contact::onlyTrashed()->where('email', 'taken@example.com')->first();
+        $this->assertNotNull($trashed);
+        $this->assertSame($other->id, $trashed->owner_id);
+        $this->assertSame('Taken', $trashed->first_name);
+    }
+
+    public function test_manager_csv_restore_keeps_the_original_contact_owner(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $manager = User::where('email', 'manager@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'team-restore@example.com',
+            'first_name' => 'Old',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $contact->delete();
+
+        $csv = \Illuminate\Http\UploadedFile::fake()->createWithContent(
+            'contacts.csv',
+            "email,first_name\nteam-restore@example.com,New\n"
+        );
+
+        $this->actingAs($manager, 'sanctum')
+            ->post('/api/contacts/import-csv', ['file' => $csv], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('report.imported', 1);
+
+        $this->assertDatabaseHas('contacts', [
+            'email' => 'team-restore@example.com',
+            'first_name' => 'New',
+            'owner_id' => $employee->id,
+            'deleted_at' => null,
+        ]);
+    }
+
+    public function test_agent_cannot_restore_another_owners_soft_deleted_contact(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $other = User::where('email', 'sales.rep@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $other->id,
+            'email' => 'agent-taken@example.com',
+            'first_name' => 'Taken',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $contact->delete();
+
+        $this->withHeader('X-Api-Key', 'test-agent-key')
+            ->postJson('/api/agent/contacts', [
+                'owner_email' => 'employee@vistaran.com',
+                'email' => 'agent-taken@example.com',
+                'first_name' => 'Hijack',
+            ])
+            ->assertStatus(422);
+
+        $trashed = Contact::onlyTrashed()->where('email', 'agent-taken@example.com')->first();
+        $this->assertNotNull($trashed);
+        $this->assertSame($other->id, $trashed->owner_id);
+    }
+
+    public function test_suspended_user_token_cannot_use_protected_routes_but_can_logout(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $login = $this->postJson('/api/auth/login', [
+            'email' => 'employee@vistaran.com',
+            'password' => 'Employee@123456',
+        ])->assertOk();
+
+        $token = $login->json('token');
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $employee->update(['status' => 'suspended']);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/auth/me')
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'Your account is currently suspended.');
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/contacts')
+            ->assertUnauthorized();
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/auth/logout')
+            ->assertOk();
+    }
+
+    public function test_completed_campaign_cannot_approve_or_send_remaining_ai_drafts(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'late-draft@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Completed AI Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'completed',
+            'uses_ai_personalization' => true,
+        ]);
+        $draft = CampaignEmailDraft::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'subject' => 'Follow up',
+            'email_body' => '<p>Hello there.</p>',
+            'status' => 'ready',
+            'quality_review' => ['status' => 'approved', 'score' => 90],
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaign-email-drafts/{$draft->id}/approve")
+            ->assertStatus(422);
+
+        $this->assertSame('ready', $draft->fresh()->status);
+        $this->assertDatabaseMissing('campaign_recipients', [
+            'campaign_id' => $campaign->id,
+            'email' => 'late-draft@example.com',
+        ]);
+
+        $recipient = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'email' => 'late-draft@example.com',
+            'status' => 'queued',
+        ]);
+
+        $this->mock(SesService::class, function ($mock) {
+            $mock->shouldReceive('sendEmail')->never();
+        });
+
+        (new SendCampaignEmailJob($campaign->id, $recipient->id))->handle(
+            app(SesService::class),
+            app(\App\Services\TemplateRenderService::class),
+            app(\App\Services\Tracking\ClickTracker::class)
+        );
+
+        $this->assertSame('queued', $recipient->fresh()->status);
+        $this->assertSame('completed', $campaign->fresh()->status);
+    }
+
+    public function test_delivery_webhook_does_not_overwrite_a_bounce(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'bounce-then-delivery@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Bounce Then Delivery',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'sending',
+            'sent_count' => 1,
+        ]);
+        $recipient = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'email' => 'bounce-then-delivery@example.com',
+            'ses_message_id' => 'ses-msg-bounce-delivery',
+            'status' => 'sent',
+        ]);
+
+        $this->postJson('/api/webhooks/ses', [
+            'eventType' => 'Bounce',
+            'mail' => ['messageId' => 'ses-msg-bounce-delivery'],
+            'bounce' => [
+                'bounceType' => 'Permanent',
+                'bouncedRecipients' => [
+                    ['emailAddress' => 'bounce-then-delivery@example.com', 'diagnosticCode' => '550 5.1.1 User Unknown'],
+                ],
+            ],
+        ])->assertOk();
+
+        $this->postJson('/api/webhooks/ses', [
+            'eventType' => 'Delivery',
+            'mail' => ['messageId' => 'ses-msg-bounce-delivery'],
+        ])->assertOk();
+
+        $this->assertSame('bounced', $recipient->fresh()->status);
+        $this->assertSame(0, (int) $campaign->fresh()->delivered_count);
+        $this->assertSame(1, (int) $campaign->fresh()->hard_bounce_count);
     }
 
     public function test_dashboard_yesterday_range_excludes_todays_campaigns(): void

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { useAuth } from '@/context/AuthContext';
 import { toast } from 'sonner';
@@ -15,7 +15,7 @@ export const SenderIdentitiesPage: React.FC = () => {
   const [replyTo, setReplyTo] = useState('');
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['senders'],
     queryFn: async () => (await api.get('/senders')).data.data,
   });
@@ -32,7 +32,7 @@ export const SenderIdentitiesPage: React.FC = () => {
       setReplyTo('');
       qc.invalidateQueries({ queryKey: ['senders'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to add sender'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to add sender')),
   });
 
   const verifyMutation = useMutation({
@@ -41,6 +41,7 @@ export const SenderIdentitiesPage: React.FC = () => {
       toast.success('SES verification status synced');
       qc.invalidateQueries({ queryKey: ['senders'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to sync sender verification')),
   });
 
   const deleteMutation = useMutation({
@@ -49,6 +50,7 @@ export const SenderIdentitiesPage: React.FC = () => {
       toast.success('Sender identity removed');
       qc.invalidateQueries({ queryKey: ['senders'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to remove sender')),
   });
 
   return (
@@ -156,6 +158,15 @@ export const SenderIdentitiesPage: React.FC = () => {
             <tbody className="divide-y divide-slate-200">
               {isLoading ? (
                 <tr><td colSpan={6} className="px-6 py-8 text-center text-slate-400">Loading...</td></tr>
+              ) : isError ? (
+                <tr>
+                  <td colSpan={6} className="px-6 py-8 text-center text-slate-500">
+                    Could not load sender identities.{' '}
+                    <button type="button" onClick={() => refetch()} className="text-blue-600 hover:underline">
+                      Retry
+                    </button>
+                  </td>
+                </tr>
               ) : data?.length > 0 ? (
                 data.map((s: any) => (
                   <tr key={s.id} className="hover:bg-slate-50">
