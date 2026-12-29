@@ -28,6 +28,9 @@ class DashboardController extends Controller
         };
 
         $campaignQuery = Campaign::query()->where('created_at', '>=', $startDate);
+        if ($range === 'yesterday') {
+            $campaignQuery->where('created_at', '<', Carbon::today());
+        }
 
         $ownerIds = $user->accessibleOwnerIds();
         if ($ownerIds !== null) {

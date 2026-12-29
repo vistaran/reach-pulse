@@ -29,6 +29,9 @@ class ReviewGeneratedEmailJob implements ShouldQueue
         if (!$draft || $draft->status !== 'reviewing') {
             return;
         }
+        if (in_array($draft->generationJob?->status, ['cancelled', 'failed'], true)) {
+            return;
+        }
 
         try {
             $reviewer->review($draft);

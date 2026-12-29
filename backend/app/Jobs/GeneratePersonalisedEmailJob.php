@@ -29,6 +29,9 @@ class GeneratePersonalisedEmailJob implements ShouldQueue
         if (!$draft || $draft->status !== 'generating') {
             return;
         }
+        if (in_array($draft->generationJob?->status, ['cancelled', 'failed'], true)) {
+            return;
+        }
 
         try {
             $writer->write($draft, $this->feedback ?? $draft->regeneration_feedback);
