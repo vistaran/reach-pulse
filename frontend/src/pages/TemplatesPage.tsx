@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
+import { QueryError } from '@/components/ui/QueryError';
 import grapesjs, { Editor } from 'grapesjs';
 import 'grapesjs/dist/css/grapes.min.css';
 import newsletterPreset from 'grapesjs-preset-newsletter';
@@ -71,7 +72,7 @@ export const TemplatesPage: React.FC = () => {
   const codeRef = useRef<HTMLTextAreaElement>(null);
   const gjsInstance = useRef<Editor | null>(null);
 
-  const { data } = useQuery({
+  const { data, isError, refetch } = useQuery({
     queryKey: ['templates'],
     queryFn: async () => (await api.get('/templates')).data.data,
   });
@@ -183,7 +184,7 @@ export const TemplatesPage: React.FC = () => {
       setUpdateExisting(false);
       qc.invalidateQueries({ queryKey: ['templates'] });
     },
-    onError: (err: any) => toast.error(err.response?.data?.message || 'Failed to save template'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, editingId ? 'Failed to update template' : 'Failed to save template')),
   });
 
   const generateMutation = useMutation({
@@ -223,7 +224,7 @@ export const TemplatesPage: React.FC = () => {
       toast.success('Template cloned to your drafts');
       qc.invalidateQueries({ queryKey: ['templates'] });
     },
-    onError: () => toast.error('Failed to clone template'),
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to clone template')),
   });
 
   const deleteMutation = useMutation({
@@ -232,6 +233,7 @@ export const TemplatesPage: React.FC = () => {
       toast.success('Template deleted');
       qc.invalidateQueries({ queryKey: ['templates'] });
     },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to delete template')),
   });
 
   const openNew = () => {
@@ -567,6 +569,8 @@ export const TemplatesPage: React.FC = () => {
             </button>
           </div>
         </div>
+      ) : isError ? (
+        <QueryError message="Could not load templates." onRetry={() => refetch()} />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {data?.map((t: any) => (
@@ -631,9 +635,11 @@ export const TemplatesPage: React.FC = () => {
               </button>
             </div>
             <div className="p-6 overflow-y-auto bg-slate-50">
-              <div
-                className="bg-white p-6 rounded-lg border border-slate-200"
-                dangerouslySetInnerHTML={{ __html: previewTpl.html_content }}
+              <iframe
+                title={`Preview ${previewTpl.name}`}
+                sandbox=""
+                srcDoc={previewTpl.html_content || ''}
+                className="w-full min-h-[420px] bg-white rounded-lg border border-slate-200"
               />
             </div>
           </div>
