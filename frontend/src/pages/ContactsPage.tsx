@@ -8,6 +8,7 @@ import { Plus, Upload, Download, Search, Trash2, Pencil } from 'lucide-react';
 export const ContactsPage: React.FC = () => {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  const [groupFilter, setGroupFilter] = useState('');
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [email, setEmail] = useState('');
@@ -20,8 +21,14 @@ export const ContactsPage: React.FC = () => {
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['contacts', search, page],
-    queryFn: async () => (await api.get('/contacts', { params: { search, page } })).data,
+    queryKey: ['contacts', search, groupFilter, page],
+    queryFn: async () => (await api.get('/contacts', {
+      params: {
+        search,
+        group_id: groupFilter || undefined,
+        page,
+      },
+    })).data,
     placeholderData: keepPreviousData,
   });
 
@@ -194,17 +201,34 @@ export const ContactsPage: React.FC = () => {
         </form>
       )}
 
-      <div className="relative max-w-sm">
-        <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-        <input
-          value={search}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+          <input
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search contacts..."
+            className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-md text-sm"
+          />
+        </div>
+        <select
+          aria-label="Filter by group"
+          value={groupFilter}
           onChange={(e) => {
-            setSearch(e.target.value);
+            setGroupFilter(e.target.value);
             setPage(1);
           }}
-          placeholder="Search contacts..."
-          className="w-full pl-9 pr-3 py-2 bg-white border border-slate-300 rounded-md text-sm"
-        />
+          className="px-3 py-2 bg-white border border-slate-300 rounded-md text-sm text-slate-700 sm:w-56"
+        >
+          <option value="">All Groups</option>
+          <option value="none">No Group</option>
+          {groups?.map((g: any) => (
+            <option key={g.id} value={String(g.id)}>{g.name}</option>
+          ))}
+        </select>
       </div>
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">

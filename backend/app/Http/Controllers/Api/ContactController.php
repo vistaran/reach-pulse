@@ -37,6 +37,14 @@ class ContactController extends Controller
             $query->where('status', $status);
         }
 
+        if ($groupId = $request->query('group_id')) {
+            if ($groupId === 'none') {
+                $query->whereDoesntHave('groups');
+            } elseif (is_numeric($groupId)) {
+                $query->whereHas('groups', fn ($q) => $q->where('contact_groups.id', (int) $groupId));
+            }
+        }
+
         return response()->json($query->latest()->paginate(25));
     }
 

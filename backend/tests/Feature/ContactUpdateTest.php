@@ -64,4 +64,48 @@ class ContactUpdateTest extends TestCase
             ])
             ->assertStatus(422);
     }
+
+    public function test_contacts_can_be_filtered_by_group_id_and_none(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $groupA = ContactGroup::create(['owner_id' => $employee->id, 'name' => 'Group A']);
+        $groupB = ContactGroup::create(['owner_id' => $employee->id, 'name' => 'Group B']);
+
+        $inA = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'ina@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $inA->groups()->attach($groupA->id);
+
+        $inB = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'inb@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $inB->groups()->attach($groupB->id);
+
+        $ungrouped = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'nogroup@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->getJson("/api/contacts?group_id={$groupA->id}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.email', 'ina@example.com');
+
+        $this->actingAs($employee, 'sanctum')
+            ->getJson('/api/contacts?group_id=none')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.email', 'nogroup@example.com');
+    }
 }
