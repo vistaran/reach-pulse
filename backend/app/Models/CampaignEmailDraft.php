@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class CampaignEmailDraft extends Model
@@ -74,5 +75,10 @@ class CampaignEmailDraft extends Model
     public function recipient(): HasOne
     {
         return $this->hasOne(CampaignRecipient::class, 'ai_draft_id');
+    }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(CampaignAttachment::class, 'campaign_email_draft_id');
     }
 }

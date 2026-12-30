@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\AiSettingsController;
 use App\Http\Controllers\Api\CampaignEmailDraftController;
 use App\Http\Controllers\Api\AgentTrackingController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CampaignAttachmentController;
 use App\Http\Controllers\Api\CampaignController;
 use App\Http\Controllers\Api\ContactController;
 use App\Http\Controllers\Api\ContactGroupController;
@@ -81,7 +82,9 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::post('/campaigns/{campaign}/launch', [CampaignController::class, 'launch']);
         Route::post('/campaigns/{campaign}/pause', [CampaignController::class, 'pause']);
         Route::post('/campaigns/{campaign}/cancel', [CampaignController::class, 'cancel']);
+        Route::post('/campaigns/{campaign}/retry-failed', [CampaignController::class, 'retryFailed']);
         Route::get('/campaigns/{campaign}/analytics', [CampaignController::class, 'analytics']);
+        Route::post('/campaigns/{campaign}/attachments', [CampaignAttachmentController::class, 'storeForCampaign']);
         Route::get('/campaigns/{campaign}/ai-generation', [AiGenerationController::class, 'show']);
         Route::post('/campaigns/{campaign}/ai-generation', [AiGenerationController::class, 'store'])->middleware('throttle:10,1');
         Route::post('/campaigns/{campaign}/ai-generation/retry-failed', [AiGenerationController::class, 'retryFailed'])->middleware('throttle:20,1');
@@ -89,6 +92,9 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::post('/campaigns/{campaign}/email-drafts/bulk-approve', [CampaignEmailDraftController::class, 'bulkApprove'])->middleware('throttle:10,1');
         Route::get('/campaign-email-drafts/{draft}', [CampaignEmailDraftController::class, 'show']);
         Route::put('/campaign-email-drafts/{draft}', [CampaignEmailDraftController::class, 'update']);
+        Route::post('/campaign-email-drafts/{draft}/attachments', [CampaignAttachmentController::class, 'storeForDraft']);
+        Route::get('/campaign-attachments/{attachment}', [CampaignAttachmentController::class, 'show']);
+        Route::delete('/campaign-attachments/{attachment}', [CampaignAttachmentController::class, 'destroy']);
         Route::post('/campaign-email-drafts/{draft}/approve', [CampaignEmailDraftController::class, 'approve'])->middleware('throttle:30,1');
         Route::post('/campaign-email-drafts/{draft}/reject', [CampaignEmailDraftController::class, 'reject']);
         Route::post('/campaign-email-drafts/{draft}/skip', [CampaignEmailDraftController::class, 'skip']);

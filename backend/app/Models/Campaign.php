@@ -109,4 +109,9 @@ class Campaign extends Model
     {
         return $this->hasMany(CampaignEmailDraft::class);
     }
+
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(CampaignAttachment::class)->whereNull('campaign_email_draft_id');
+    }
 }

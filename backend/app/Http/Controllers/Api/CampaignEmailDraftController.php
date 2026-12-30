@@ -27,6 +27,8 @@ class CampaignEmailDraftController extends Controller
                 'contact:id,first_name,last_name,email,company,job_title,city,country',
                 'companyResearch:id,company_name,website,industry,confidence,research_status,research_data,source_urls,error_message',
                 'recipient:id,ai_draft_id,status,sent_at,open_count,click_count',
+                'attachments:id,campaign_id,campaign_email_draft_id,original_name,mime_type,size_bytes',
+                'campaign.attachments:id,campaign_id,original_name,mime_type,size_bytes',
             ]);
 
         if ($status = $request->query('status')) {
@@ -41,7 +43,14 @@ class CampaignEmailDraftController extends Controller
         $this->authorizeDraft($request, $draft);
 
         return response()->json([
-            'data' => $draft->load(['contact', 'companyResearch', 'recipient', 'approver:id,name']),
+            'data' => $draft->load([
+                'contact',
+                'companyResearch',
+                'recipient',
+                'approver:id,name',
+                'attachments:id,campaign_id,campaign_email_draft_id,original_name,mime_type,size_bytes',
+                'campaign.attachments:id,campaign_id,original_name,mime_type,size_bytes',
+            ]),
         ]);
     }
 

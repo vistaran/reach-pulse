@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Campaign;
+use App\Models\CampaignAttachment;
 use App\Models\CampaignEmailDraft;
 use App\Models\CampaignEvent;
 use App\Models\CampaignRecipient;
@@ -105,6 +106,18 @@ class SendCampaignEmailJob implements ShouldQueue
             return;
         }
 
+        $attachments = CampaignAttachment::query()
+            ->where('campaign_id', $campaign->id)
+            ->where(function ($q) use ($recipient) {
+                $q->whereNull('campaign_email_draft_id');
+                if ($recipient->ai_draft_id) {
+                    $q->orWhere('campaign_email_draft_id', $recipient->ai_draft_id);
+                }
+            })
+            ->orderBy('id')
+            ->get()
+            ->all();
+
         $result = $sesService->sendEmail(
             account: $sesAccount,
             fromEmail: $sender->email,
@@ -115,7 +128,8 @@ class SendCampaignEmailJob implements ShouldQueue
             textBody: $text,
             replyTo: $campaign->reply_to_email ?: $sender->reply_to_email,
             unsubscribeUrl: $unsubscribeUrl,
-            tags: ['campaign_id' => $campaign->id, 'recipient_id' => $recipient->id]
+            tags: ['campaign_id' => $campaign->id, 'recipient_id' => $recipient->id],
+            attachments: $attachments
         );
 
         if ($result['success']) {

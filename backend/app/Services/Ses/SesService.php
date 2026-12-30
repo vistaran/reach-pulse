@@ -3,10 +3,14 @@
 namespace App\Services\Ses;
 
 use App\Models\AwsSesAccount;
+use App\Models\CampaignAttachment;
 use Aws\SesV2\SesV2Client;
 use Aws\Exception\AwsException;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Symfony\Component\Mime\Address;
+use Symfony\Component\Mime\Email;
 
 class SesService
 {
@@ -45,7 +49,8 @@ class SesService
         string $textBody,
         ?string $replyTo = null,
         ?string $unsubscribeUrl = null,
-        array $tags = []
+        array $tags = [],
+        array $attachments = []
     ): array {
         if ($this->isMockMode()) {
             $mockMessageId = 'mock-ses-' . Str::uuid();
@@ -54,6 +59,7 @@ class SesService
                 'from' => "{$fromName} <{$fromEmail}>",
                 'subject' => $subject,
                 'message_id' => $mockMessageId,
+                'attachments_count' => count($attachments),
             ]);
 
             return [
@@ -71,34 +77,74 @@ class SesService
             $headers[] = ['Name' => 'List-Unsubscribe-Post', 'Value' => 'List-Unsubscribe=One-Click'];
         }
 
-        $params = [
-            'FromEmailAddress' => "{$fromName} <{$fromEmail}>",
-            'Destination' => [
-                'ToAddresses' => [$toEmail],
-            ],
-            'Content' => [
-                'Simple' => [
-                    'Subject' => [
-                        'Data' => $subject,
-                        'Charset' => 'UTF-8',
-                    ],
-                    'Body' => [
-                        'Html' => [
-                            'Data' => $htmlBody,
-                            'Charset' => 'UTF-8',
-                        ],
-                        'Text' => [
-                            'Data' => $textBody,
-                            'Charset' => 'UTF-8',
-                        ],
-                    ],
-                    'Headers' => $headers,
-                ],
-            ],
-        ];
+        if (!empty($attachments)) {
+            $mime = (new Email())
+                ->from(new Address($fromEmail, $fromName))
+                ->to($toEmail)
+                ->subject($subject)
+                ->html($htmlBody)
+                ->text($textBody);
 
-        if ($replyTo) {
-            $params['ReplyToAddresses'] = [$replyTo];
+            if ($replyTo) {
+                $mime->replyTo($replyTo);
+            }
+            if ($unsubscribeUrl) {
+                $mime->getHeaders()->addTextHeader('List-Unsubscribe', "<{$unsubscribeUrl}>");
+                $mime->getHeaders()->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
+            }
+
+            foreach ($attachments as $attachment) {
+                if ($attachment instanceof CampaignAttachment) {
+                    $disk = Storage::disk($attachment->disk);
+                    if ($disk->exists($attachment->path)) {
+                        $mime->attach($disk->get($attachment->path), $attachment->original_name, $attachment->mime_type);
+                    }
+                } elseif (is_array($attachment) && isset($attachment['content'], $attachment['name'])) {
+                    $mime->attach($attachment['content'], $attachment['name'], $attachment['mime_type'] ?? 'application/octet-stream');
+                }
+            }
+
+            $params = [
+                'FromEmailAddress' => "{$fromName} <{$fromEmail}>",
+                'Destination' => [
+                    'ToAddresses' => [$toEmail],
+                ],
+                'Content' => [
+                    'Raw' => [
+                        'Data' => $mime->toString(),
+                    ],
+                ],
+            ];
+        } else {
+            $params = [
+                'FromEmailAddress' => "{$fromName} <{$fromEmail}>",
+                'Destination' => [
+                    'ToAddresses' => [$toEmail],
+                ],
+                'Content' => [
+                    'Simple' => [
+                        'Subject' => [
+                            'Data' => $subject,
+                            'Charset' => 'UTF-8',
+                        ],
+                        'Body' => [
+                            'Html' => [
+                                'Data' => $htmlBody,
+                                'Charset' => 'UTF-8',
+                            ],
+                            'Text' => [
+                                'Data' => $textBody,
+                                'Charset' => 'UTF-8',
+                            ],
+                        ],
+                        'Headers' => $headers,
+                    ],
+                ],
+            ];
+
+            if ($replyTo) {
+                $params['ReplyToAddresses'] = [$replyTo];
+            }
         }
 
         if ($account->configuration_set) {
