@@ -1,10 +1,21 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { PendingImageThumbnail } from '@/components/ui/AttachmentPreview';
+import grapesjs, { Editor } from 'grapesjs';
+import 'grapesjs/dist/css/grapes.min.css';
+import newsletterPreset from 'grapesjs-preset-newsletter';
 import { toast } from 'sonner';
-import { Plus, Play, Pause, XCircle, Eye, X, Send, CheckCircle2, MailOpen, MousePointerClick, AlertTriangle, UserMinus, Sparkles } from 'lucide-react';
+import { Plus, Play, Pause, XCircle, Eye, X, Send, CheckCircle2, MailOpen, MousePointerClick, AlertTriangle, UserMinus, Sparkles, Code2, LayoutTemplate, Paperclip, Trash2, RotateCcw } from 'lucide-react';
+
+const GRAPES_TEXT_TAGS = [
+  'br', 'b', 'i', 'u', 'a', 'ul', 'ol', 'strong', 'em', 'span', 'small', 's', 'sub', 'sup', 'mark',
+];
+
+const stripOuterBody = (html: string) =>
+  html.replace(/^\s*<body[^>]*>/i, '').replace(/<\/body>\s*$/i, '').trim();
 
 const formatRate = (value: number | undefined) => `${Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}%`;
 
@@ -18,11 +29,17 @@ export const CampaignsPage: React.FC = () => {
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
   const [subject, setSubject] = useState('');
   const [htmlContent, setHtmlContent] = useState('<p>Hi {{first_name}},</p><p>We would love to connect with {{company}}.</p>');
+  const [editorTab, setEditorTab] = useState<'visual' | 'preview' | 'code'>('visual');
   const [aiEnabled, setAiEnabled] = useState(false);
   const [researchDepth, setResearchDepth] = useState('standard');
   const [tone, setTone] = useState('professional');
   const [length, setLength] = useState('medium');
   const [instructions, setInstructions] = useState('');
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const editorRef = useRef<HTMLDivElement>(null);
+  const gjsInstance = useRef<Editor | null>(null);
+  const htmlContentRef = useRef(htmlContent);
+  htmlContentRef.current = htmlContent;
   const navigate = useNavigate();
 
   const { data: campaigns, isError: campaignsError, refetch: refetchCampaigns } = useQuery({
@@ -54,7 +71,20 @@ export const CampaignsPage: React.FC = () => {
   });
 
   const createMutation = useMutation({
-    mutationFn: (payload: any) => api.post('/campaigns', payload),
+    mutationFn: async (payload: any) => {
+      const response = await api.post('/campaigns', payload);
+      const id = response.data?.data?.id;
+      if (id && pendingFiles.length > 0) {
+        for (const file of pendingFiles) {
+          const formData = new FormData();
+          formData.append('file', file);
+          await api.post(`/campaigns/${id}/attachments`, formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+          });
+        }
+      }
+      return response;
+    },
     onSuccess: (response) => {
       toast.success('Campaign created as draft');
       const id = response.data?.data?.id;
@@ -63,6 +93,7 @@ export const CampaignsPage: React.FC = () => {
       setSubject('');
       setTemplateId('');
       setSelectedGroupIds([]);
+      setPendingFiles([]);
       qc.invalidateQueries({ queryKey: ['campaigns'] });
       if (aiEnabled && id) {
         navigate(`/campaigns/${id}/ai`, {
@@ -105,12 +136,88 @@ export const CampaignsPage: React.FC = () => {
     onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to cancel campaign')),
   });
 
+  const retryFailedMutation = useMutation({
+    mutationFn: (id: number) => api.post(`/campaigns/${id}/retry-failed`),
+    onSuccess: (res) => {
+      toast.success(res.data?.message || 'Failed recipients queued for retry');
+      qc.invalidateQueries({ queryKey: ['campaigns'] });
+      qc.invalidateQueries({ queryKey: ['campaign-details', selectedCampaignId] });
+    },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to retry failed recipients')),
+  });
+
+  const extractInlinedHtml = (editor: Editor): string => {
+    try {
+      const inlined = editor.runCommand('gjs-get-inlined-html');
+      if (typeof inlined === 'string' && inlined.trim()) {
+        return stripOuterBody(inlined);
+      }
+    } catch {
+      // Fallback to raw HTML + style block if inline command is unavailable
+    }
+    const html = stripOuterBody(editor.getHtml() || '');
+    const css = (editor.getCss() || '').trim();
+    return css ? `<style>\n${css}\n</style>\n${html}` : html;
+  };
+
+  useEffect(() => {
+    if (!showWizard || !editorRef.current) return;
+
+    const editor = grapesjs.init({
+      container: editorRef.current,
+      height: '460px',
+      storageManager: false,
+      parser: {
+        textTags: GRAPES_TEXT_TAGS,
+      },
+      plugins: [newsletterPreset],
+      pluginsOpts: {
+        [newsletterPreset as any]: {
+          inlineCss: true,
+        },
+      },
+    });
+
+    gjsInstance.current = editor;
+    editor.setComponents(stripOuterBody(htmlContentRef.current));
+
+    return () => {
+      editor.destroy();
+      if (gjsInstance.current === editor) {
+        gjsInstance.current = null;
+      }
+    };
+  }, [showWizard]);
+
+  const switchEditorTab = (nextTab: 'visual' | 'preview' | 'code') => {
+    if (nextTab === editorTab) return;
+    if (editorTab === 'visual' && gjsInstance.current) {
+      setHtmlContent(extractInlinedHtml(gjsInstance.current));
+    } else if (nextTab === 'visual' && gjsInstance.current) {
+      gjsInstance.current.setComponents(stripOuterBody(htmlContent));
+    }
+    setEditorTab(nextTab);
+  };
+
   const handleTemplateChange = (id: string) => {
     setTemplateId(id);
     const tpl = templates?.find((t: any) => String(t.id) === id);
     if (tpl) {
       if (tpl.subject && !subject) setSubject(tpl.subject);
-      if (tpl.html_content) setHtmlContent(tpl.html_content);
+      if (tpl.html_content) {
+        setHtmlContent(tpl.html_content);
+        if (gjsInstance.current) {
+          if (tpl.design_json) {
+            try {
+              gjsInstance.current.loadProjectData(JSON.parse(tpl.design_json));
+              return;
+            } catch {
+              // Fall back to HTML content
+            }
+          }
+          gjsInstance.current.setComponents(stripOuterBody(tpl.html_content));
+        }
+      }
     }
   };
 
@@ -161,13 +268,17 @@ export const CampaignsPage: React.FC = () => {
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const finalHtml =
+              editorTab === 'visual' && gjsInstance.current
+                ? extractInlinedHtml(gjsInstance.current)
+                : htmlContent;
             createMutation.mutate({
               name,
               sender_identity_id: Number(senderId),
               email_template_id: templateId ? Number(templateId) : null,
               target_group_ids: selectedGroupIds,
               subject,
-              html_content: htmlContent,
+              html_content: finalHtml,
               type: 'outreach',
             });
           }}
@@ -216,7 +327,115 @@ export const CampaignsPage: React.FC = () => {
           </div>
 
           <input required placeholder="Subject Line *" value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm" />
-          <textarea rows={5} value={htmlContent} onChange={(e) => setHtmlContent(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-mono" />
+
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 rounded-md border border-slate-200">
+              <span className="text-xs font-medium text-slate-700">Email Content</span>
+              <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => switchEditorTab('visual')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded ${
+                    editorTab === 'visual' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <LayoutTemplate className="w-3.5 h-3.5" />
+                  Visual Builder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchEditorTab('preview')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded ${
+                    editorTab === 'preview' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchEditorTab('code')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded ${
+                    editorTab === 'code' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  HTML Code
+                </button>
+              </div>
+            </div>
+
+            <div
+              ref={editorRef}
+              className={`border border-slate-200 rounded-md overflow-hidden ${editorTab === 'visual' ? '' : 'hidden'}`}
+            />
+
+            {editorTab === 'preview' && (
+              <iframe
+                title="Campaign email preview"
+                sandbox=""
+                srcDoc={htmlContent}
+                className="w-full h-[460px] border border-slate-200 rounded-md bg-white"
+              />
+            )}
+
+            {editorTab === 'code' && (
+              <textarea
+                rows={14}
+                value={htmlContent}
+                onChange={(e) => setHtmlContent(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-mono"
+              />
+            )}
+          </div>
+
+          <div className="rounded-lg border border-slate-200 p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700 inline-flex items-center gap-1.5">
+                <Paperclip className="w-3.5 h-3.5" />
+                Attachments (optional, max 10 MB per file / 20 MB total)
+              </span>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-50 rounded-md text-xs font-medium text-slate-700 cursor-pointer">
+                <Paperclip className="w-3.5 h-3.5" />
+                Add file
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.gif,.webp,.ppt,.pptx"
+                  className="hidden"
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files || []);
+                    if (files.length > 0) {
+                      setPendingFiles((prev) => [...prev, ...files]);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+            {pendingFiles.length > 0 && (
+              <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 bg-slate-50 text-xs">
+                {pendingFiles.map((file, idx) => (
+                  <li key={`${file.name}-${idx}`} className="flex items-center justify-between gap-2 px-3 py-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <PendingImageThumbnail file={file} />
+                      <span className="truncate text-slate-700">
+                        {file.name} <span className="text-slate-400">({(file.size / 1024).toFixed(1)} KB)</span>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
+                      className="text-slate-400 hover:text-red-600 p-1 shrink-0"
+                      title="Remove attachment"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           <div className="rounded-lg border border-slate-200 p-4 space-y-3">
             <label className="flex items-start gap-3 text-sm text-slate-800">
@@ -338,6 +557,16 @@ export const CampaignsPage: React.FC = () => {
                           <Pause className="w-4 h-4" />
                         </button>
                       )}
+                      {c.failed_recipients_count > 0 && !['queued', 'sending', 'cancelled'].includes(c.status) && (
+                        <button
+                          onClick={() => retryFailedMutation.mutate(c.id)}
+                          disabled={retryFailedMutation.isPending}
+                          title={`Retry ${c.failed_recipients_count} failed`}
+                          className="p-1.5 text-blue-600 hover:bg-blue-50 rounded disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-4 h-4" />
+                        </button>
+                      )}
                       {!['completed', 'cancelled'].includes(c.status) && (
                         <button onClick={() => cancelMutation.mutate(c.id)} title="Cancel" className="p-1.5 text-red-600 hover:bg-red-50 rounded">
                           <XCircle className="w-4 h-4" />
@@ -357,14 +586,28 @@ export const CampaignsPage: React.FC = () => {
       {selectedCampaignId && campaignDetails && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl max-w-4xl w-full max-h-[85vh] flex flex-col overflow-hidden shadow-lg">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-semibold text-slate-900">{campaignDetails.campaign?.name}</h3>
                 <p className="text-xs text-slate-500">Subject: {campaignDetails.campaign?.subject}</p>
               </div>
-              <button onClick={() => setSelectedCampaignId(null)} className="text-slate-400 hover:text-slate-700">
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                {campaignDetails.recipients?.data?.some((r: any) => r.status === 'failed') &&
+                  !['queued', 'sending', 'cancelled'].includes(campaignDetails.campaign?.status) && (
+                  <button
+                    type="button"
+                    onClick={() => retryFailedMutation.mutate(campaignDetails.campaign.id)}
+                    disabled={retryFailedMutation.isPending}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium rounded-md disabled:opacity-50"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    {retryFailedMutation.isPending ? 'Retrying...' : 'Retry Failed'}
+                  </button>
+                )}
+                <button onClick={() => setSelectedCampaignId(null)} className="text-slate-400 hover:text-slate-700">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
             <div className="p-6 overflow-y-auto space-y-5">
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">

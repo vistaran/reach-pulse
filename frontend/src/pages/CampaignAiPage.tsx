@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '@/services/api';
+import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { StoredAttachmentThumbnail } from '@/components/ui/AttachmentPreview';
 import { toast } from 'sonner';
+import { Paperclip, Trash2 } from 'lucide-react';
 
 type AiLocationState = {
   researchDepth?: string;
@@ -29,6 +31,30 @@ export const CampaignAiPage: React.FC = () => {
   const [body, setBody] = useState('');
   const [feedback, setFeedback] = useState('');
   const [confirmBulk, setConfirmBulk] = useState(false);
+
+  const uploadAttachment = useMutation({
+    mutationFn: async ({ draftId, file }: { draftId: number; file: File }) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      return api.post(`/campaign-email-drafts/${draftId}/attachments`, formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+    },
+    onSuccess: () => {
+      toast.success('Attachment added');
+      qc.invalidateQueries({ queryKey: ['ai-drafts', id] });
+    },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to upload attachment')),
+  });
+
+  const removeAttachment = useMutation({
+    mutationFn: (attachmentId: number) => api.delete(`/campaign-attachments/${attachmentId}`),
+    onSuccess: () => {
+      toast.success('Attachment removed');
+      qc.invalidateQueries({ queryKey: ['ai-drafts', id] });
+    },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to remove attachment')),
+  });
 
   const { data: options } = useQuery({
     queryKey: ['ai-options'],
@@ -95,7 +121,21 @@ export const CampaignAiPage: React.FC = () => {
   });
 
   const act = useMutation({
-    mutationFn: (action: 'approve' | 'reject' | 'skip' | 'regenerate') => {
+    mutationFn: async (action: 'approve' | 'reject' | 'skip' | 'regenerate') => {
+      if (action === 'approve' && selected) {
+        const hasEdits =
+          subject !== (selected.subject || '') ||
+          body !== (selected.email_body || '');
+        const needsManualSave =
+          !selected.human_edited &&
+          !['ready', 'needs_revision', 'approved'].includes(selected.status);
+        if ((hasEdits || needsManualSave) && subject.trim() && body.trim()) {
+          await api.put(`/campaign-email-drafts/${selected.id}`, {
+            subject,
+            email_body: body,
+          });
+        }
+      }
       if (action === 'regenerate') {
         return api.post(`/campaign-email-drafts/${selected.id}/regenerate`, { feedback });
       }
@@ -306,10 +346,77 @@ export const CampaignAiPage: React.FC = () => {
                   />
                 </details>
               )}
+              <div className="rounded-md border border-slate-200 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-700 inline-flex items-center gap-1.5">
+                    <Paperclip className="w-3.5 h-3.5" />
+                    Attachments
+                  </span>
+                  {!['queued', 'sent'].includes(selected.status) && (
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white border border-slate-300 hover:bg-slate-50 rounded text-xs font-medium text-slate-700 cursor-pointer">
+                      <Paperclip className="w-3 h-3" />
+                      {uploadAttachment.isPending ? 'Uploading...' : 'Attach file'}
+                      <input
+                        type="file"
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.gif,.webp,.ppt,.pptx"
+                        className="hidden"
+                        disabled={uploadAttachment.isPending}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            uploadAttachment.mutate({ draftId: selected.id, file });
+                          }
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+                {((selected.campaign?.attachments?.length || 0) > 0 || (selected.attachments?.length || 0) > 0) ? (
+                  <ul className="space-y-1.5 text-xs">
+                    {(selected.campaign?.attachments || []).map((att: any) => (
+                      <li key={`c-${att.id}`} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-50 text-slate-700">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <StoredAttachmentThumbnail attachmentId={att.id} name={att.original_name} mimeType={att.mime_type} />
+                          <span className="truncate">
+                            {att.original_name} <span className="text-slate-400">({(att.size_bytes / 1024).toFixed(1)} KB · Campaign)</span>
+                          </span>
+                        </div>
+                      </li>
+                    ))}
+                    {(selected.attachments || []).map((att: any) => (
+                      <li key={`d-${att.id}`} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-blue-50/60 text-slate-700">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <StoredAttachmentThumbnail attachmentId={att.id} name={att.original_name} mimeType={att.mime_type} />
+                          <span className="truncate">
+                            {att.original_name} <span className="text-slate-400">({(att.size_bytes / 1024).toFixed(1)} KB)</span>
+                          </span>
+                        </div>
+                        {!['queued', 'sent'].includes(selected.status) && (
+                          <button
+                            type="button"
+                            onClick={() => removeAttachment.mutate(att.id)}
+                            className="text-slate-400 hover:text-red-600 p-0.5 shrink-0"
+                            title="Remove attachment"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-xs text-slate-400">No files attached.</p>
+                )}
+              </div>
               <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={2} placeholder="Regeneration feedback, for example: make this shorter and less promotional." className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm" />
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                <button onClick={() => save.mutate()} className="px-3 py-2 text-sm border border-slate-300 rounded-md">Edit</button>
-                <button onClick={() => act.mutate('approve')} className="px-3 py-2 text-sm bg-emerald-600 text-white rounded-md">Approve</button>
+                <button onClick={() => save.mutate()} disabled={save.isPending} className="px-3 py-2 text-sm border border-slate-300 rounded-md hover:bg-slate-50">
+                  {save.isPending ? 'Saving...' : 'Save Draft'}
+                </button>
+                <button onClick={() => act.mutate('approve')} disabled={act.isPending} className="px-3 py-2 text-sm bg-emerald-600 text-white rounded-md hover:bg-emerald-700">
+                  Approve
+                </button>
                 <button onClick={() => act.mutate('regenerate')} className="px-3 py-2 text-sm bg-blue-600 text-white rounded-md">Regenerate</button>
                 <button onClick={() => act.mutate('reject')} className="px-3 py-2 text-sm border border-red-200 text-red-700 rounded-md">Reject</button>
                 <button onClick={() => act.mutate('skip')} className="px-3 py-2 text-sm border border-slate-300 rounded-md">Skip</button>

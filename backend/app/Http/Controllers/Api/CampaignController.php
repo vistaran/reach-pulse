@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SendCampaignEmailJob;
 use App\Models\Campaign;
+use App\Models\CampaignEmailDraft;
 use App\Models\ContactGroup;
 use App\Models\ContactSegment;
 use App\Models\EmailTemplate;
@@ -13,6 +15,7 @@ use App\Services\Campaign\TrackingSummary;
 use App\Support\HtmlSanitizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CampaignController extends Controller
@@ -20,7 +23,11 @@ class CampaignController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = Campaign::with(['senderIdentity:id,display_name,email', 'user:id,name']);
+        $query = Campaign::with([
+            'senderIdentity:id,display_name,email',
+            'user:id,name',
+            'attachments:id,campaign_id,original_name,mime_type,size_bytes',
+        ]);
         $this->scopeOwners($query, $user, 'user_id');
 
         if ($status = $request->query('status')) {
@@ -45,7 +52,12 @@ class CampaignController extends Controller
             ')
             ->first();
 
-        $page = $query->latest()->paginate(20);
+        $page = $query
+            ->withCount([
+                'recipients as failed_recipients_count' => fn ($q) => $q->where('status', 'failed'),
+            ])
+            ->latest()
+            ->paginate(20);
 
         return response()->json([
             ...$page->toArray(),
@@ -171,6 +183,63 @@ class CampaignController extends Controller
             ]);
 
         return response()->json(['data' => $campaign->fresh()]);
+    }
+
+    public function retryFailed(Request $request, Campaign $campaign): JsonResponse
+    {
+        $this->authorizeCampaign($request, $campaign);
+
+        if (in_array($campaign->status, ['queued', 'sending', 'cancelled'], true)) {
+            return response()->json([
+                'message' => "Cannot retry failed recipients while campaign is {$campaign->status}.",
+            ], 422);
+        }
+
+        $failedRecipients = $campaign->recipients()
+            ->where('status', 'failed')
+            ->orderBy('id')
+            ->get();
+
+        if ($failedRecipients->isEmpty()) {
+            return response()->json([
+                'message' => 'There are no failed recipients to retry.',
+            ], 422);
+        }
+
+        $recipientIds = [];
+        DB::transaction(function () use ($campaign, $failedRecipients, &$recipientIds) {
+            $campaign->update([
+                'status' => 'queued',
+                'completed_at' => null,
+                'pause_reason' => null,
+            ]);
+
+            foreach ($failedRecipients as $recipient) {
+                $recipient->update([
+                    'status' => 'queued',
+                    'bounce_reason' => null,
+                ]);
+                if ($recipient->ai_draft_id) {
+                    CampaignEmailDraft::query()
+                        ->whereKey($recipient->ai_draft_id)
+                        ->where('status', 'failed')
+                        ->update(['status' => 'queued', 'error_message' => null]);
+                }
+                $recipientIds[] = $recipient->id;
+            }
+        });
+
+        foreach ($recipientIds as $recipientId) {
+            SendCampaignEmailJob::dispatch($campaign->id, $recipientId);
+        }
+
+        $count = count($recipientIds);
+
+        return response()->json([
+            'message' => "Queued {$count} failed recipient(s) for retry.",
+            'retried' => $count,
+            'data' => $campaign->fresh(),
+        ]);
     }
 
     public function analytics(Request $request, Campaign $campaign): JsonResponse
