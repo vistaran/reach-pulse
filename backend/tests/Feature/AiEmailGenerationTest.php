@@ -226,7 +226,7 @@ class AiEmailGenerationTest extends TestCase
             'deepseek_model' => 'deepseek-chat',
             'deepseek_api_key' => 'sk-super-secret',
             'firecrawl_base_url' => 'https://firecrawl.example.com',
-            'company_name' => 'Vistaran Technologies',
+            'company_name' => 'Vistaran Tech',
             'max_pages' => 4,
         ])->assertOk()->assertJsonPath('data.deepseek_configured', true);
 

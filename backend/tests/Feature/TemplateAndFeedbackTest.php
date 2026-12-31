@@ -122,4 +122,49 @@ class TemplateAndFeedbackTest extends TestCase
         $this->assertStringNotContainsString('onclick', $html);
         $this->assertStringNotContainsString('@import', $css);
     }
+
+    public function test_employee_can_send_test_email_from_template(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = \App\Models\SenderIdentity::firstOrFail();
+        $template = \App\Models\EmailTemplate::create([
+            'owner_id' => $employee->id,
+            'name' => 'Welcome Template',
+            'subject' => 'Hello {{first_name}}',
+            'html_content' => '<p>Hi {{first_name}} from {{company}}</p>',
+            'is_draft' => true,
+        ]);
+
+        $sesMock = \Mockery::mock(\App\Services\Ses\SesService::class);
+        $sesMock->shouldReceive('sendEmail')
+            ->twice()
+            ->withArgs(function (...$args) {
+                return $args[3] === 'qa@example.com'
+                    && $args[4] === '[TEST] Hello Test'
+                    && str_contains($args[5], 'Hi Test from Vistaran Tech');
+            })
+            ->andReturn(['success' => true, 'mock' => true, 'message_id' => 'test-msg-1']);
+
+        $this->app->instance(\App\Services\Ses\SesService::class, $sesMock);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/templates/{$template->id}/test-send", [
+                'to_email' => 'qa@example.com',
+                'sender_identity_id' => $sender->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('message', 'Test email sent to qa@example.com.');
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/templates/test-send', [
+                'to_email' => 'qa@example.com',
+                'sender_identity_id' => $sender->id,
+                'subject' => 'Hello {{first_name}}',
+                'html_content' => '<p>Hi {{first_name}} from {{company}}</p>',
+            ])
+            ->assertOk()
+            ->assertJsonPath('message', 'Test email sent to qa@example.com.');
+    }
 }

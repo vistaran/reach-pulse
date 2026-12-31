@@ -7,6 +7,7 @@ use App\Models\Contact;
 use App\Models\ContactGroup;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class ContactGroupController extends Controller
 {
@@ -53,17 +54,25 @@ class ContactGroupController extends Controller
 
         $validated = $request->validate([
             'contact_ids' => ['required', 'array', 'min:1'],
-            'contact_ids.*' => ['exists:contacts,id'],
+            'contact_ids.*' => [
+                'integer',
+                Rule::exists('contacts', 'id')->whereNull('deleted_at'),
+            ],
         ]);
 
-        $contacts = Contact::query()->whereIn('id', $validated['contact_ids'])->get();
+        $contactIds = array_values(array_unique(array_map('intval', $validated['contact_ids'])));
+        $contacts = Contact::query()->whereIn('id', $contactIds)->get();
+        if ($contacts->count() !== count($contactIds)) {
+            abort(422, 'One or more contacts are not available.');
+        }
+
         foreach ($contacts as $contact) {
             if (!$request->user()->canManageRecord((int) $contact->owner_id)) {
                 abort(403, 'Forbidden. You do not have access to one or more contacts.');
             }
         }
 
-        $contactGroup->contacts()->syncWithoutDetaching($validated['contact_ids']);
+        $contactGroup->contacts()->syncWithoutDetaching($contactIds);
 
         return response()->json([
             'message' => 'Contacts added to group.',

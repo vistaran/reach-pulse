@@ -7,7 +7,7 @@ return [
     'sns_topic_arn' => env('AWS_SNS_TOPIC_ARN'),
     'default_region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     'default_configuration_set' => env('AWS_SES_CONFIGURATION_SET', 'vistaran-tracking'),
-    'company_name' => env('COMPANY_NAME', 'Vistaran Technologies'),
+    'company_name' => env('COMPANY_NAME', 'Vistaran Tech'),
     'company_address' => env('COMPANY_ADDRESS', '123 Business Park, Mumbai, MH 400001, India'),
     'safety_thresholds' => [
         'bounce_warning_pct' => 2.0,

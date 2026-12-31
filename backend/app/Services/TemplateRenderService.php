@@ -51,7 +51,7 @@ class TemplateRenderService
         $rendered ??= $content;
 
         if ($unsubscribeUrl && !str_contains($content, 'unsubscribe_url')) {
-            $companyName = (string) config('ses.company_name', 'Vistaran Technologies');
+            $companyName = (string) config('ses.company_name', 'Vistaran Tech');
             $companyAddress = (string) config('ses.company_address', '');
 
             if ($escapeHtml) {
