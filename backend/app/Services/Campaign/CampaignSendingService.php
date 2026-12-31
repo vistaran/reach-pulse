@@ -23,11 +23,14 @@ class CampaignSendingService
         $errors = [];
         $warnings = [];
 
+        $campaign->loadMissing('user.role');
         $sender = $campaign->senderIdentity;
         if (!$sender || $sender->status !== 'active') {
             $errors[] = 'Selected sender identity is inactive or missing.';
         } elseif ($sender->verification_status !== 'verified') {
             $errors[] = 'Sender identity is not verified in Amazon SES.';
+        } elseif (!$this->ownerCanUseSender($campaign)) {
+            $errors[] = 'The campaign owner is no longer assigned to this sender identity.';
         }
 
         $sesAccount = $sender?->awsSesAccount;
@@ -85,9 +88,10 @@ class CampaignSendingService
         $query = Contact::query()
             ->where('status', 'active')
             ->where('consent_status', 'opted_in')
-            ->whereNotIn('email', function ($sub) {
-                $sub->select('email')->from('suppressions')->where('status', 'active');
-            });
+            ->whereRaw(
+                'LOWER(email) NOT IN (SELECT LOWER(email) FROM suppressions WHERE status = ?)',
+                ['active']
+            );
 
         if ($ownerIds !== null) {
             $query->whereIn('owner_id', $ownerIds);
@@ -279,6 +283,22 @@ class CampaignSendingService
 
             $this->launch($campaign);
         }
+    }
+
+    private function ownerCanUseSender(Campaign $campaign): bool
+    {
+        $owner = $campaign->user;
+        if (!$owner) {
+            return false;
+        }
+
+        if ($owner->isSuperAdmin()) {
+            return true;
+        }
+
+        return $owner->senderIdentities()
+            ->where('sender_identities.id', $campaign->sender_identity_id)
+            ->exists();
     }
 
     /**

@@ -949,4 +949,126 @@ class DailyImprovementsTest extends TestCase
         $this->assertStringNotContainsString('javascript:', $campaignHtml);
         $this->assertSame($campaignHtml, Campaign::find($campaign->json('data.id'))->html_content);
     }
+
+    public function test_campaign_launch_requires_the_owner_to_still_be_assigned_the_sender(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'launch-sender@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Unassigned Sender Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'draft',
+        ]);
+
+        $employee->senderIdentities()->detach($sender->id);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/validate")
+            ->assertOk()
+            ->assertJsonPath('valid', false);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/launch")
+            ->assertStatus(422);
+
+        $this->assertSame('draft', $campaign->fresh()->status);
+        $this->assertDatabaseMissing('campaign_recipients', [
+            'campaign_id' => $campaign->id,
+            'email' => 'launch-sender@example.com',
+        ]);
+    }
+
+    public function test_group_add_rejects_soft_deleted_contacts(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $group = ContactGroup::create([
+            'owner_id' => $employee->id,
+            'name' => 'Deleted Member List',
+        ]);
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'deleted-member@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $contact->delete();
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/groups/{$group->id}/contacts", [
+                'contact_ids' => [$contact->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['contact_ids.0']);
+
+        $this->assertDatabaseMissing('contact_group_members', [
+            'contact_group_id' => $group->id,
+            'contact_id' => $contact->id,
+        ]);
+    }
+
+    public function test_eligible_contacts_exclude_suppressions_regardless_of_email_case(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'keep-me@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'Casey.Jones@Example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        Suppression::create([
+            'email' => 'casey.jones@example.com',
+            'reason' => 'unsubscribe',
+            'status' => 'active',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Case Suppression Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'draft',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/launch")
+            ->assertOk();
+
+        $this->assertDatabaseHas('campaign_recipients', [
+            'campaign_id' => $campaign->id,
+            'email' => 'keep-me@example.com',
+        ]);
+        $this->assertDatabaseMissing('campaign_recipients', [
+            'campaign_id' => $campaign->id,
+            'email' => 'casey.jones@example.com',
+        ]);
+        $this->assertDatabaseMissing('campaign_recipients', [
+            'campaign_id' => $campaign->id,
+            'email' => 'Casey.Jones@Example.com',
+        ]);
+        $this->assertSame(1, (int) $campaign->fresh()->total_recipients);
+    }
 }
