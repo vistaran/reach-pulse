@@ -21,7 +21,7 @@ class CampaignAttachmentController extends Controller
     {
         $this->authorizeCampaign($request, $campaign);
 
-        if (in_array($campaign->status, ['sending', 'completed', 'cancelled'], true)) {
+        if (in_array($campaign->status, ['queued', 'sending', 'completed', 'cancelled'], true)) {
             return response()->json(['message' => 'Attachments cannot be modified for this campaign status.'], 422);
         }
 
@@ -128,7 +128,7 @@ class CampaignAttachmentController extends Controller
             if ($draft && in_array($draft->status, ['queued', 'sent'], true)) {
                 return response()->json(['message' => 'Cannot remove attachments from a queued or sent draft.'], 422);
             }
-        } elseif (in_array($campaign->status, ['sending', 'completed', 'cancelled'], true)) {
+        } elseif (in_array($campaign->status, ['queued', 'sending', 'completed', 'cancelled'], true)) {
             return response()->json(['message' => 'Attachments cannot be removed for this campaign status.'], 422);
         }
 

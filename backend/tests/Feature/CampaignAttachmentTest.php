@@ -240,4 +240,49 @@ class CampaignAttachmentTest extends TestCase
 
         Bus::assertDispatched(SendCampaignEmailJob::class, 1);
     }
+
+    public function test_queued_campaign_cannot_add_or_remove_attachments(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Storage::fake('local');
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::firstOrFail();
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Queued Attachment Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hi</p>',
+            'status' => 'queued',
+            'type' => 'outreach',
+        ]);
+
+        $existing = CampaignAttachment::create([
+            'campaign_id' => $campaign->id,
+            'campaign_email_draft_id' => null,
+            'uploaded_by' => $employee->id,
+            'disk' => 'local',
+            'path' => 'campaign-attachments/queued/deck.pdf',
+            'original_name' => 'deck.pdf',
+            'mime_type' => 'application/pdf',
+            'size_bytes' => 100,
+        ]);
+        Storage::disk('local')->put($existing->path, 'pdf-bytes');
+
+        $pdf = UploadedFile::fake()->create('late.pdf', 40, 'application/pdf');
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/attachments", ['file' => $pdf])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Attachments cannot be modified for this campaign status.');
+
+        $this->actingAs($employee, 'sanctum')
+            ->deleteJson("/api/campaign-attachments/{$existing->id}")
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Attachments cannot be removed for this campaign status.');
+
+        $this->assertDatabaseHas('campaign_attachments', ['id' => $existing->id]);
+        Storage::disk('local')->assertExists($existing->path);
+    }
 }

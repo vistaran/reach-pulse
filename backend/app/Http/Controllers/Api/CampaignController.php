@@ -16,6 +16,7 @@ use App\Support\HtmlSanitizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class CampaignController extends Controller
@@ -71,8 +72,8 @@ class CampaignController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
             'type' => ['in:marketing,outreach,transactional'],
-            'sender_identity_id' => ['required', 'exists:sender_identities,id'],
-            'email_template_id' => ['nullable', 'exists:email_templates,id'],
+            'sender_identity_id' => ['required', Rule::exists('sender_identities', 'id')->whereNull('deleted_at')],
+            'email_template_id' => ['nullable', Rule::exists('email_templates', 'id')->whereNull('deleted_at')],
             'subject' => ['required', 'string', 'max:255'],
             'preview_text' => ['nullable', 'string', 'max:255'],
             'reply_to_email' => ['nullable', 'email'],
@@ -189,9 +190,9 @@ class CampaignController extends Controller
     {
         $this->authorizeCampaign($request, $campaign);
 
-        if (in_array($campaign->status, ['queued', 'sending', 'cancelled'], true)) {
+        if (!in_array($campaign->status, ['completed', 'failed'], true)) {
             return response()->json([
-                'message' => "Cannot retry failed recipients while campaign is {$campaign->status}.",
+                'message' => 'Failed recipients can only be retried after a campaign has completed or failed.',
             ], 422);
         }
 
@@ -250,6 +251,7 @@ class CampaignController extends Controller
             'campaign' => $campaign,
             'summary' => TrackingSummary::from($campaign),
             'rates' => TrackingSummary::from($campaign),
+            'failed_recipients_count' => $campaign->recipients()->where('status', 'failed')->count(),
             'recipients' => $campaign->recipients()->latest()->paginate(50),
         ]);
     }

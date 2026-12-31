@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Ses\SesService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class SenderIdentityController extends Controller
@@ -45,7 +46,7 @@ class SenderIdentityController extends Controller
             'reply_to_email' => ['nullable', 'email'],
             'daily_limit' => ['integer', 'min:1', 'max:100000'],
             'user_ids' => ['array'],
-            'user_ids.*' => ['exists:users,id'],
+            'user_ids.*' => [Rule::exists('users', 'id')->whereNull('deleted_at')],
         ]);
 
         if (SenderIdentity::withTrashed()->whereRaw('LOWER(email) = ?', [$validated['email']])->exists()) {

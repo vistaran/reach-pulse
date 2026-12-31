@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Services\Ses\SesService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Tests\TestCase;
 
 class DailyImprovementsTest extends TestCase
@@ -948,5 +949,150 @@ class DailyImprovementsTest extends TestCase
         $this->assertStringNotContainsString('onclick', $campaignHtml);
         $this->assertStringNotContainsString('javascript:', $campaignHtml);
         $this->assertSame($campaignHtml, Campaign::find($campaign->json('data.id'))->html_content);
+    }
+
+    public function test_campaign_and_contact_writes_reject_soft_deleted_related_ids(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $admin = User::where('email', 'admin@vistaran.com')->first();
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        $deletedSender = SenderIdentity::create([
+            'aws_ses_account_id' => $sender->aws_ses_account_id,
+            'display_name' => 'Retired Sender',
+            'email' => 'retired@vistaran.com',
+            'reply_to_email' => 'retired@vistaran.com',
+            'verification_status' => 'verified',
+            'status' => 'active',
+        ]);
+        $deletedSender->delete();
+
+        $deletedTemplate = EmailTemplate::create([
+            'owner_id' => $employee->id,
+            'name' => 'Retired Template',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'is_draft' => false,
+        ]);
+        $deletedTemplate->delete();
+
+        $deletedGroup = ContactGroup::create([
+            'owner_id' => $employee->id,
+            'name' => 'Retired Group',
+        ]);
+        $deletedGroup->delete();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/campaigns', [
+                'name' => 'Deleted Sender Campaign',
+                'sender_identity_id' => $deletedSender->id,
+                'subject' => 'Hello',
+                'html_content' => '<p>Hello</p>',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['sender_identity_id']);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/campaigns', [
+                'name' => 'Deleted Template Campaign',
+                'sender_identity_id' => $sender->id,
+                'email_template_id' => $deletedTemplate->id,
+                'subject' => 'Hello',
+                'html_content' => '<p>Hello</p>',
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['email_template_id']);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/contacts', [
+                'email' => 'new.lead@example.com',
+                'group_ids' => [$deletedGroup->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['group_ids.0']);
+    }
+
+    public function test_sender_create_rejects_soft_deleted_assignees(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $admin = User::where('email', 'admin@vistaran.com')->first();
+        $retired = User::create([
+            'name' => 'Retired User',
+            'email' => 'retired.user@vistaran.com',
+            'password' => 'Retired@123456',
+            'role_id' => $admin->role_id,
+            'status' => 'active',
+        ]);
+        $retired->delete();
+
+        $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/senders', [
+                'display_name' => 'Assigned To Deleted User',
+                'email' => 'deleted-assignee@vistaran.com',
+                'user_ids' => [$retired->id],
+            ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['user_ids.0']);
+
+        $this->assertDatabaseMissing('sender_identities', [
+            'email' => 'deleted-assignee@vistaran.com',
+        ]);
+    }
+
+    public function test_retry_failed_is_rejected_while_a_campaign_is_paused(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Bus::fake();
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Paused Retry Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'paused',
+        ]);
+
+        $queuedContact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'still.queued@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $failedContact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'already.failed@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $queued = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $queuedContact->id,
+            'email' => $queuedContact->email,
+            'status' => 'queued',
+        ]);
+        CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $failedContact->id,
+            'email' => $failedContact->email,
+            'status' => 'failed',
+            'bounce_reason' => 'Temporary SES error',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/retry-failed")
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Failed recipients can only be retried after a campaign has completed or failed.');
+
+        $this->assertSame('paused', $campaign->fresh()->status);
+        $this->assertSame('queued', $queued->fresh()->status);
+        Bus::assertNothingDispatched();
     }
 }
