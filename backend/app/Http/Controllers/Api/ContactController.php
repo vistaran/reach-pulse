@@ -65,7 +65,7 @@ class ContactController extends Controller
             'country' => ['nullable', 'string', 'max:100'],
             'city' => ['nullable', 'string', 'max:100'],
             'group_ids' => ['array'],
-            'group_ids.*' => ['exists:contact_groups,id'],
+            'group_ids.*' => [Rule::exists('contact_groups', 'id')->whereNull('deleted_at')],
         ]);
 
         $this->assertGroupsAccessible($request->user(), $validated['group_ids'] ?? []);
@@ -135,7 +135,7 @@ class ContactController extends Controller
             'country' => ['nullable', 'string', 'max:100'],
             'city' => ['nullable', 'string', 'max:100'],
             'group_ids' => ['array'],
-            'group_ids.*' => ['exists:contact_groups,id'],
+            'group_ids.*' => [Rule::exists('contact_groups', 'id')->whereNull('deleted_at')],
         ]);
 
         $this->assertGroupsAccessible($request->user(), $validated['group_ids'] ?? []);
@@ -175,7 +175,7 @@ class ContactController extends Controller
     {
         $request->validate([
             'file' => ['required', 'file', 'mimes:csv,txt,xlsx', 'max:10240'],
-            'group_id' => ['nullable', 'exists:contact_groups,id'],
+            'group_id' => ['nullable', Rule::exists('contact_groups', 'id')->whereNull('deleted_at')],
         ]);
 
         $groupId = $request->input('group_id');

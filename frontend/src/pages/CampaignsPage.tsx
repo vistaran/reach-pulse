@@ -557,7 +557,7 @@ export const CampaignsPage: React.FC = () => {
                           <Pause className="w-4 h-4" />
                         </button>
                       )}
-                      {c.failed_recipients_count > 0 && !['queued', 'sending', 'cancelled'].includes(c.status) && (
+                      {c.failed_recipients_count > 0 && ['completed', 'failed'].includes(c.status) && (
                         <button
                           onClick={() => retryFailedMutation.mutate(c.id)}
                           disabled={retryFailedMutation.isPending}
@@ -592,8 +592,9 @@ export const CampaignsPage: React.FC = () => {
                 <p className="text-xs text-slate-500">Subject: {campaignDetails.campaign?.subject}</p>
               </div>
               <div className="flex items-center gap-2">
-                {campaignDetails.recipients?.data?.some((r: any) => r.status === 'failed') &&
-                  !['queued', 'sending', 'cancelled'].includes(campaignDetails.campaign?.status) && (
+                {(campaignDetails.failed_recipients_count > 0 ||
+                  campaignDetails.recipients?.data?.some((r: any) => r.status === 'failed')) &&
+                  ['completed', 'failed'].includes(campaignDetails.campaign?.status) && (
                   <button
                     type="button"
                     onClick={() => retryFailedMutation.mutate(campaignDetails.campaign.id)}
