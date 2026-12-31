@@ -236,7 +236,7 @@ class EmailTemplateController extends Controller
             'first_name' => 'Test',
             'last_name' => 'User',
             'email' => strtolower(trim($validated['to_email'])),
-            'company' => 'Vistaran Technologies',
+            'company' => 'Vistaran Tech',
             'job_title' => 'Operations Manager',
             'website' => 'https://vistaran.com',
         ]);

@@ -59,7 +59,7 @@ return [
     ],
 
     'company' => [
-        'name' => env('COMPANY_NAME', 'Vistaran Technologies'),
+        'name' => env('COMPANY_NAME', 'Vistaran Tech'),
         'description' => env('AI_COMPANY_DESCRIPTION', ''),
         'products_and_services' => env('AI_PRODUCTS_AND_SERVICES', ''),
         'value_proposition' => env('AI_VALUE_PROPOSITION', ''),

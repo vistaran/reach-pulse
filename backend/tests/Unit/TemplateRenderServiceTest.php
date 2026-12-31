@@ -39,6 +39,6 @@ class TemplateRenderServiceTest extends TestCase
 
         $this->assertStringNotContainsString('<script>', $rendered);
         $this->assertStringContainsString('https://example.com/unsub/abc', $rendered);
-        $this->assertStringNotContainsString('Vistaran Technologies', $rendered);
+        $this->assertStringNotContainsString('Vistaran Tech', $rendered);
     }
 }
