@@ -4,12 +4,17 @@ namespace App\Http\Controllers\Api;
 
 use App\Exceptions\AiException;
 use App\Http\Controllers\Controller;
+use App\Models\Contact;
 use App\Models\EmailTemplate;
+use App\Models\SenderIdentity;
 use App\Services\Ai\AiConfig;
 use App\Services\Email\AiTemplateGeneratorService;
+use App\Services\Ses\SesService;
+use App\Services\TemplateRenderService;
 use App\Support\HtmlSanitizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class EmailTemplateController extends Controller
 {
@@ -152,6 +157,115 @@ class EmailTemplateController extends Controller
         $this->authorizeTemplate($request, $emailTemplate);
         $emailTemplate->delete();
         return response()->json(['message' => 'Template deleted.']);
+    }
+
+    public function testSend(
+        Request $request,
+        EmailTemplate $emailTemplate,
+        SesService $sesService,
+        TemplateRenderService $renderer
+    ): JsonResponse {
+        $user = $request->user();
+        $canView = $user->canManageRecord((int) $emailTemplate->owner_id) || !$emailTemplate->is_draft;
+        if (!$canView) {
+            abort(403, 'Forbidden. You do not have access to this template.');
+        }
+
+        return $this->dispatchTestEmail(
+            $request,
+            $emailTemplate->subject ?: $emailTemplate->name,
+            (string) $emailTemplate->html_content,
+            $sesService,
+            $renderer
+        );
+    }
+
+    public function testSendInline(
+        Request $request,
+        HtmlSanitizer $sanitizer,
+        SesService $sesService,
+        TemplateRenderService $renderer
+    ): JsonResponse {
+        $validated = $request->validate([
+            'subject' => ['nullable', 'string', 'max:255'],
+            'html_content' => ['required', 'string'],
+        ]);
+
+        $html = $this->sanitizeTemplateHtml($sanitizer, $validated['html_content']);
+        if ($html === null) {
+            return response()->json(['message' => 'The template HTML is empty after safety checks.'], 422);
+        }
+
+        return $this->dispatchTestEmail(
+            $request,
+            $validated['subject'] ?: 'Template Test',
+            $html,
+            $sesService,
+            $renderer
+        );
+    }
+
+    private function dispatchTestEmail(
+        Request $request,
+        string $subjectSource,
+        string $htmlSource,
+        SesService $sesService,
+        TemplateRenderService $renderer
+    ): JsonResponse {
+        $user = $request->user();
+        $validated = $request->validate([
+            'to_email' => ['required', 'email'],
+            'sender_identity_id' => ['required', Rule::exists('sender_identities', 'id')->whereNull('deleted_at')],
+        ]);
+
+        $sender = SenderIdentity::with('awsSesAccount')->findOrFail($validated['sender_identity_id']);
+        if (!$user->isSuperAdmin() && !$user->senderIdentities()->where('sender_identities.id', $sender->id)->exists()) {
+            abort(403, 'Forbidden. You do not have access to this sender identity.');
+        }
+
+        if ($sender->status !== 'active' || $sender->verification_status !== 'verified') {
+            return response()->json(['message' => 'Selected sender identity is not active and verified.'], 422);
+        }
+
+        $sesAccount = $sender->awsSesAccount;
+        if (!$sesAccount || !$sesAccount->is_active || !$sesAccount->sending_enabled) {
+            return response()->json(['message' => 'The Amazon SES account for this sender is disabled.'], 422);
+        }
+
+        $sampleContact = new Contact([
+            'first_name' => 'Test',
+            'last_name' => 'User',
+            'email' => strtolower(trim($validated['to_email'])),
+            'company' => 'Vistaran Technologies',
+            'job_title' => 'Operations Manager',
+            'website' => 'https://vistaran.com',
+        ]);
+
+        $subject = '[TEST] ' . $renderer->render($subjectSource, $sampleContact, null, false);
+        $html = $renderer->render($htmlSource, $sampleContact, '#', true);
+        $text = trim(html_entity_decode(strip_tags($renderer->render($htmlSource, $sampleContact, '#', false))));
+
+        $result = $sesService->sendEmail(
+            account: $sesAccount,
+            fromEmail: $sender->email,
+            fromName: $sender->display_name,
+            toEmail: $validated['to_email'],
+            subject: $subject,
+            htmlBody: $html,
+            textBody: $text,
+            replyTo: $sender->reply_to_email
+        );
+
+        if (!($result['success'] ?? false)) {
+            return response()->json([
+                'message' => $result['error_message'] ?? 'Failed to send test email.',
+            ], 502);
+        }
+
+        return response()->json([
+            'message' => "Test email sent to {$validated['to_email']}.",
+            'mock' => (bool) ($result['mock'] ?? false),
+        ]);
     }
 
     private function authorizeTemplate(Request $request, EmailTemplate $emailTemplate): void

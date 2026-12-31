@@ -7,7 +7,8 @@ import grapesjs, { Editor } from 'grapesjs';
 import 'grapesjs/dist/css/grapes.min.css';
 import newsletterPreset from 'grapesjs-preset-newsletter';
 import { toast } from 'sonner';
-import { Plus, Trash2, Copy, Eye, X, Pencil, Sparkles, Code2, LayoutTemplate, Loader2 } from 'lucide-react';
+import { Plus, Trash2, Copy, Eye, X, Pencil, Sparkles, Code2, LayoutTemplate, Loader2, Send } from 'lucide-react';
+import { ChevronLeft } from 'lucide-react';
 
 const DEFAULT_STARTER_HTML = `<style>
   .email-wrapper { width: 100%; background-color: #f8fafc; padding: 32px 16px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; }
@@ -61,6 +62,9 @@ export const TemplatesPage: React.FC = () => {
   const [initialDesignJson, setInitialDesignJson] = useState('');
   const [codeHtml, setCodeHtml] = useState('');
   const [previewTpl, setPreviewTpl] = useState<any>(null);
+  const [testTpl, setTestTpl] = useState<any>(null);
+  const [testEmail, setTestEmail] = useState('');
+  const [testSenderId, setTestSenderId] = useState('');
 
   // AI template generator state
   const [aiPrompt, setAiPrompt] = useState('');
@@ -81,6 +85,58 @@ export const TemplatesPage: React.FC = () => {
     queryKey: ['ai-options'],
     queryFn: async () => (await api.get('/ai/options')).data,
   });
+
+  const { data: senders } = useQuery({
+    queryKey: ['senders'],
+    queryFn: async () => (await api.get('/senders')).data.data,
+  });
+
+  const testSendMutation = useMutation({
+    mutationFn: async ({ id, to_email, sender_identity_id, subject: inlineSubject, html_content }: {
+      id?: number | null;
+      to_email: string;
+      sender_identity_id: number;
+      subject?: string;
+      html_content?: string;
+    }) => {
+      const res = id
+        ? await api.post(`/templates/${id}/test-send`, { to_email, sender_identity_id })
+        : await api.post('/templates/test-send', {
+            to_email,
+            sender_identity_id,
+            subject: inlineSubject,
+            html_content,
+          });
+      return res.data;
+    },
+    onSuccess: (data) => {
+      toast.success(data?.message || 'Test email sent');
+      setTestTpl(null);
+      setTestEmail('');
+    },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to send test email')),
+  });
+
+  const openTestModal = (t: any) => {
+    setTestTpl(t);
+    if (!testSenderId && senders?.length) {
+      const verified = senders.find((s: any) => s.status === 'active' && s.verification_status === 'verified') || senders[0];
+      if (verified) setTestSenderId(String(verified.id));
+    }
+  };
+
+  const openEditorTestModal = () => {
+    const currentHtml =
+      editorTab === 'visual' && gjsInstance.current
+        ? extractInlinedHtml(gjsInstance.current)
+        : codeHtml;
+    openTestModal({
+      id: null,
+      name: name || 'Current Editor Template',
+      subject: subject || name || 'Template Test',
+      html_content: currentHtml,
+    });
+  };
 
   const extractEditorSource = (editor: Editor): string => {
     const html = stripOuterBody(editor.getHtml() || '');
@@ -360,7 +416,11 @@ export const TemplatesPage: React.FC = () => {
           onClick={() => (editing ? setEditing(false) : openNew())}
           className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md"
         >
-          <Plus className="w-4 h-4" />
+          {editing ? 
+            <ChevronLeft className="w-4 h-4" />
+          :
+            <Plus className="w-4 h-4" />
+          }
           {editing ? 'Back to List' : 'New Template'}
         </button>
       </div>
@@ -504,26 +564,34 @@ export const TemplatesPage: React.FC = () => {
               ))}
             </div>
 
-            <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-xs font-medium">
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => switchEditorTab('visual')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded ${editorTab === 'visual' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  <LayoutTemplate className="w-3.5 h-3.5" />
+                  Visual Builder
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchEditorTab('code')}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded ${editorTab === 'code' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  HTML Code
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => switchEditorTab('visual')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded ${
-                  editorTab === 'visual' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
-                }`}
+                onClick={openEditorTestModal}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-md"
               >
-                <LayoutTemplate className="w-3.5 h-3.5" />
-                Visual Builder
-              </button>
-              <button
-                type="button"
-                onClick={() => switchEditorTab('code')}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded ${
-                  editorTab === 'code' ? 'bg-blue-600 text-white' : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                <Code2 className="w-3.5 h-3.5" />
-                HTML Code
+                <Send className="w-3.5 h-3.5" />
+                Send Test
               </button>
             </div>
           </div>
@@ -561,6 +629,14 @@ export const TemplatesPage: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={openEditorTestModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md"
+            >
+              <Send className="w-4 h-4" />
+              Send Test
+            </button>
+            <button
+              type="button"
               onClick={handleSave}
               disabled={saveMutation.isPending}
               className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md disabled:opacity-60"
@@ -587,13 +663,20 @@ export const TemplatesPage: React.FC = () => {
                 <h3 className="font-semibold text-slate-900">{t.name}</h3>
                 <p className="text-xs text-slate-500 mt-1 line-clamp-1">{t.subject || 'No default subject'}</p>
               </div>
-              <div className="flex items-center justify-end gap-1 pt-3 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-end gap-1 pt-3 border-t border-slate-100">
                 <button
                   onClick={() => setPreviewTpl(t)}
                   title="Preview"
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded"
                 >
                   <Eye className="w-3.5 h-3.5" /> Preview
+                </button>
+                <button
+                  onClick={() => openTestModal(t)}
+                  title="Send test email"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-emerald-700 hover:bg-emerald-50 rounded"
+                >
+                  <Send className="w-3.5 h-3.5" /> Test
                 </button>
                 <button
                   onClick={() => openEdit(t)}
@@ -643,6 +726,79 @@ export const TemplatesPage: React.FC = () => {
               />
             </div>
           </div>
+        </div>
+      )}
+
+      {testTpl && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              testSendMutation.mutate({
+                id: testTpl.id,
+                to_email: testEmail,
+                sender_identity_id: Number(testSenderId),
+                subject: testTpl.subject,
+                html_content: testTpl.html_content,
+              });
+            }}
+            className="bg-white rounded-xl max-w-md w-full overflow-hidden shadow-lg"
+          >
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="font-semibold text-slate-900">Send Test Email</h3>
+                <p className="text-xs text-slate-500">{testTpl.name}</p>
+              </div>
+              <button type="button" onClick={() => setTestTpl(null)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <label className="block text-xs font-medium text-slate-700">
+                From Sender Identity *
+                <select
+                  required
+                  value={testSenderId}
+                  onChange={(e) => setTestSenderId(e.target.value)}
+                  className="mt-1 w-full px-3 py-2 bg-white border border-slate-300 rounded-md text-sm font-normal"
+                >
+                  <option value="">Select Sender Identity *</option>
+                  {senders?.map((s: any) => (
+                    <option key={s.id} value={s.id}>
+                      {s.display_name} &lt;{s.email}&gt;
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-xs font-medium text-slate-700">
+                Recipient Email *
+                <input
+                  required
+                  type="email"
+                  value={testEmail}
+                  onChange={(e) => setTestEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-normal"
+                />
+              </label>
+              <p className="text-xs text-slate-500">
+                Variables like <code className="font-mono">{'{{first_name}}'}</code> and <code className="font-mono">{'{{company}}'}</code> will be filled with sample values, and <code className="font-mono">[TEST]</code> will be prefixed to the subject.
+              </p>
+            </div>
+            <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" onClick={() => setTestTpl(null)} className="px-4 py-2 text-sm text-slate-600 hover:text-slate-900">
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={testSendMutation.isPending}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium rounded-md disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+                {testSendMutation.isPending ? 'Sending...' : 'Send Test'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
