@@ -34,7 +34,7 @@ const DEFAULT_STARTER_HTML = `<style>
         </tr>
         <tr>
           <td class="footer">
-            <p style="margin:0;">Vistaran Technologies &bull; <a href="{{unsubscribe_url}}">Unsubscribe</a></p>
+            <p style="margin:0;">Vistaran Tech &bull; <a href="{{unsubscribe_url}}">Unsubscribe</a></p>
           </td>
         </tr>
       </table>

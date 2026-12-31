@@ -143,7 +143,7 @@ class TemplateAndFeedbackTest extends TestCase
             ->withArgs(function (...$args) {
                 return $args[3] === 'qa@example.com'
                     && $args[4] === '[TEST] Hello Test'
-                    && str_contains($args[5], 'Hi Test from Vistaran Technologies');
+                    && str_contains($args[5], 'Hi Test from Vistaran Tech');
             })
             ->andReturn(['success' => true, 'mock' => true, 'message_id' => 'test-msg-1']);
 
