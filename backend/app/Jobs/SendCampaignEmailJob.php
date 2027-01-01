@@ -80,7 +80,7 @@ class SendCampaignEmailJob implements ShouldQueue
 
         $subjectSource = $recipient->subject_override ?: $campaign->subject;
         $htmlSource = $recipient->html_override ?: $campaign->html_content;
-        $subject = $renderer->render($subjectSource, $contact, $unsubscribeUrl, false);
+        $subject = trim((string) preg_replace('/[\r\n]+/', ' ', $renderer->render($subjectSource, $contact, null, false)));
         $html = $renderer->render($htmlSource, $contact, $unsubscribeUrl, true);
         $html = $clicks->wrapHtmlLinks($html, $recipient->tracking_token);
         $html .= "<img src=\"{$openPixelUrl}\" width=\"1\" height=\"1\" alt=\"\" style=\"display:none;\" />";
@@ -135,7 +135,8 @@ class SendCampaignEmailJob implements ShouldQueue
             replyTo: $campaign->reply_to_email ?: $sender->reply_to_email,
             unsubscribeUrl: $unsubscribeUrl,
             tags: ['campaign_id' => $campaign->id, 'recipient_id' => $recipient->id],
-            attachments: $attachments
+            attachments: $attachments,
+            cc: $campaign->cc_emails ?? []
         );
 
         if ($result['success']) {

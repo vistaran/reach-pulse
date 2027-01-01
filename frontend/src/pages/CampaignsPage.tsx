@@ -30,6 +30,7 @@ export const CampaignsPage: React.FC = () => {
   const [templateId, setTemplateId] = useState('');
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
   const [selectedContactIds, setSelectedContactIds] = useState<number[]>([]);
+  const [ccInput, setCcInput] = useState('');
   const [subject, setSubject] = useState('');
   const [htmlContent, setHtmlContent] = useState('<p>Hi {{first_name}},</p><p>We would love to connect with {{company}}.</p>');
   const [editorTab, setEditorTab] = useState<'visual' | 'preview' | 'code'>('visual');
@@ -97,6 +98,7 @@ export const CampaignsPage: React.FC = () => {
       setTemplateId('');
       setSelectedGroupIds([]);
       setSelectedContactIds([]);
+      setCcInput('');
       setPendingFiles([]);
       qc.invalidateQueries({ queryKey: ['campaigns'] });
       if (aiEnabled && id) {
@@ -312,6 +314,10 @@ export const CampaignsPage: React.FC = () => {
               email_template_id: templateId ? Number(templateId) : null,
               target_group_ids: selectedGroupIds,
               target_contact_ids: selectedContactIds,
+              cc_emails: ccInput
+                .split(',')
+                .map((e) => e.trim())
+                .filter(Boolean),
               subject,
               html_content: finalHtml,
               type: 'outreach',
@@ -362,6 +368,19 @@ export const CampaignsPage: React.FC = () => {
           </div>
 
           <ContactPicker selectedIds={selectedContactIds} onChange={setSelectedContactIds} />
+
+          <div>
+            <label className="block text-xs font-medium text-slate-600 mb-1">
+              CC Emails (optional, comma-separated)
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. manager@company.com, team@company.com"
+              value={ccInput}
+              onChange={(e) => setCcInput(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm"
+            />
+          </div>
 
           <input required placeholder="Subject Line *" value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm" />
 

@@ -80,6 +80,8 @@ class CampaignController extends Controller
             'subject' => ['required', 'string', 'max:255'],
             'preview_text' => ['nullable', 'string', 'max:255'],
             'reply_to_email' => ['nullable', 'email'],
+            'cc_emails' => ['nullable', 'array', 'max:10'],
+            'cc_emails.*' => ['email'],
             'html_content' => ['required', 'string'],
             'plain_text_content' => ['nullable', 'string'],
             'target_group_ids' => ['array'],
@@ -103,6 +105,13 @@ class CampaignController extends Controller
         $html = $sanitizer->sanitizeEmailTemplate($validated['html_content']);
         if ($html === '') {
             return response()->json(['message' => 'The campaign HTML is empty after safety checks.'], 422);
+        }
+
+        if (array_key_exists('cc_emails', $validated)) {
+            $validated['cc_emails'] = array_values(array_unique(array_map(
+                fn (string $e) => strtolower(trim($e)),
+                $validated['cc_emails'] ?? []
+            )));
         }
 
         $campaign = Campaign::create([
@@ -147,6 +156,8 @@ class CampaignController extends Controller
             'subject' => ['sometimes', 'required', 'string', 'max:255'],
             'preview_text' => ['nullable', 'string', 'max:255'],
             'reply_to_email' => ['nullable', 'email'],
+            'cc_emails' => ['sometimes', 'nullable', 'array', 'max:10'],
+            'cc_emails.*' => ['email'],
             'html_content' => ['sometimes', 'required', 'string'],
             'plain_text_content' => ['nullable', 'string'],
             'target_group_ids' => ['sometimes', 'array'],
@@ -184,6 +195,13 @@ class CampaignController extends Controller
 
         if (array_key_exists('scheduled_at', $validated) && in_array($campaign->status, ['draft', 'scheduled'], true)) {
             $validated['status'] = !empty($validated['scheduled_at']) ? 'scheduled' : 'draft';
+        }
+
+        if (array_key_exists('cc_emails', $validated)) {
+            $validated['cc_emails'] = array_values(array_unique(array_map(
+                fn (string $e) => strtolower(trim($e)),
+                $validated['cc_emails'] ?? []
+            )));
         }
 
         $campaign->update($validated);
