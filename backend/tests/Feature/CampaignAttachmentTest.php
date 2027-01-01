@@ -588,4 +588,55 @@ class CampaignAttachmentTest extends TestCase
         $emails = collect($contactsRes->json('data'))->pluck('email')->all();
         $this->assertSame(['picked@example.com'], $emails);
     }
+
+    public function test_campaign_stores_and_passes_cc_emails_to_ses(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::firstOrFail();
+
+        $res = $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/campaigns', [
+                'name' => 'CC Campaign',
+                'sender_identity_id' => $sender->id,
+                'cc_emails' => ['Manager@Example.com', 'team@example.com', 'manager@example.com'],
+                'subject' => 'Hello',
+                'html_content' => '<p>Hi</p>',
+                'type' => 'outreach',
+            ])
+            ->assertCreated();
+
+        $campaignId = $res->json('data.id');
+        $campaign = Campaign::findOrFail($campaignId);
+        $this->assertSame(['manager@example.com', 'team@example.com'], $campaign->cc_emails);
+
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'lead@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $campaign->update(['status' => 'queued']);
+        $recipient = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'email' => $contact->email,
+            'status' => 'queued',
+        ]);
+
+        $sesMock = Mockery::mock(SesService::class);
+        $sesMock->shouldReceive('sendEmail')
+            ->once()
+            ->withArgs(function (...$args) {
+                $cc = $args[11] ?? $args['cc'] ?? [];
+                return $cc === ['manager@example.com', 'team@example.com'];
+            })
+            ->andReturn(['success' => true, 'mock' => true, 'message_id' => 'msg-cc']);
+
+        $this->app->instance(SesService::class, $sesMock);
+
+        SendCampaignEmailJob::dispatchSync($campaign->id, $recipient->id);
+    }
 }

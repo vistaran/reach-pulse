@@ -98,6 +98,7 @@ export const CampaignDetailPage: React.FC = () => {
   const [editSenderId, setEditSenderId] = useState('');
   const [editGroupIds, setEditGroupIds] = useState<number[]>([]);
   const [editContactIds, setEditContactIds] = useState<number[]>([]);
+  const [editCcInput, setEditCcInput] = useState('');
   const [editHtml, setEditHtml] = useState('');
   const [editTab, setEditTab] = useState<'visual' | 'code'>('visual');
   const editVisualRef = useRef<HTMLDivElement>(null);
@@ -192,6 +193,7 @@ export const CampaignDetailPage: React.FC = () => {
     setEditSenderId(String(campaign.sender_identity_id || ''));
     setEditGroupIds(campaign.target_group_ids || []);
     setEditContactIds(campaign.target_contact_ids || []);
+    setEditCcInput((campaign.cc_emails || []).join(', '));
     setEditHtml(campaign.html_content || '');
     setEditTab('visual');
     setShowEditModal(true);
@@ -375,6 +377,12 @@ export const CampaignDetailPage: React.FC = () => {
                 <span className="font-medium text-slate-800">
                   {campaign.sender_identity.display_name} &lt;{campaign.sender_identity.email}&gt;
                 </span>
+              </>
+            )}
+            {campaign.cc_emails?.length > 0 && (
+              <>
+                {' '}· CC:{' '}
+                <span className="font-medium text-slate-800">{campaign.cc_emails.join(', ')}</span>
               </>
             )}
           </p>
@@ -942,6 +950,10 @@ export const CampaignDetailPage: React.FC = () => {
                 sender_identity_id: Number(editSenderId),
                 target_group_ids: editGroupIds,
                 target_contact_ids: editContactIds,
+                cc_emails: editCcInput
+                  .split(',')
+                  .map((e) => e.trim())
+                  .filter(Boolean),
                 html_content: editHtml,
               });
             }}
@@ -1013,6 +1025,17 @@ export const CampaignDetailPage: React.FC = () => {
               </div>
 
               <ContactPicker selectedIds={editContactIds} onChange={setEditContactIds} />
+
+              <label className="block text-xs font-medium text-slate-700 space-y-1">
+                <span>CC Emails (optional, comma-separated)</span>
+                <input
+                  type="text"
+                  placeholder="e.g. manager@company.com, team@company.com"
+                  value={editCcInput}
+                  onChange={(e) => setEditCcInput(e.target.value)}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm"
+                />
+              </label>
 
               <label className="block text-xs font-medium text-slate-700 space-y-1">
                 <span>Subject Line *</span>

@@ -50,12 +50,19 @@ class SesService
         ?string $replyTo = null,
         ?string $unsubscribeUrl = null,
         array $tags = [],
-        array $attachments = []
+        array $attachments = [],
+        array $cc = []
     ): array {
+        $ccEmails = array_values(array_unique(array_filter(
+            array_map(fn ($e) => strtolower(trim((string) $e)), $cc),
+            fn ($e) => $e !== '' && $e !== strtolower(trim($toEmail)) && filter_var($e, FILTER_VALIDATE_EMAIL)
+        )));
+
         if ($this->isMockMode()) {
             $mockMessageId = 'mock-ses-' . Str::uuid();
             Log::info('[SES MOCK MODE] Email simulated', [
                 'to' => $toEmail,
+                'cc' => $ccEmails,
                 'from' => "{$fromName} <{$fromEmail}>",
                 'subject' => $subject,
                 'message_id' => $mockMessageId,
@@ -88,6 +95,9 @@ class SesService
             if ($replyTo) {
                 $mime->replyTo($replyTo);
             }
+            if ($ccEmails !== []) {
+                $mime->cc(...$ccEmails);
+            }
             if ($unsubscribeUrl) {
                 $mime->getHeaders()->addTextHeader('List-Unsubscribe', "<{$unsubscribeUrl}>");
                 $mime->getHeaders()->addTextHeader('List-Unsubscribe-Post', 'List-Unsubscribe=One-Click');
@@ -104,11 +114,16 @@ class SesService
                 }
             }
 
+            $destination = [
+                'ToAddresses' => [$toEmail],
+            ];
+            if ($ccEmails !== []) {
+                $destination['CcAddresses'] = $ccEmails;
+            }
+
             $params = [
                 'FromEmailAddress' => "{$fromName} <{$fromEmail}>",
-                'Destination' => [
-                    'ToAddresses' => [$toEmail],
-                ],
+                'Destination' => $destination,
                 'Content' => [
                     'Raw' => [
                         'Data' => $mime->toString(),
@@ -116,11 +131,16 @@ class SesService
                 ],
             ];
         } else {
+            $destination = [
+                'ToAddresses' => [$toEmail],
+            ];
+            if ($ccEmails !== []) {
+                $destination['CcAddresses'] = $ccEmails;
+            }
+
             $params = [
                 'FromEmailAddress' => "{$fromName} <{$fromEmail}>",
-                'Destination' => [
-                    'ToAddresses' => [$toEmail],
-                ],
+                'Destination' => $destination,
                 'Content' => [
                     'Simple' => [
                         'Subject' => [
