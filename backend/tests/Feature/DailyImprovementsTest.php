@@ -1071,4 +1071,153 @@ class DailyImprovementsTest extends TestCase
         ]);
         $this->assertSame(1, (int) $campaign->fresh()->total_recipients);
     }
+
+    public function test_ai_generation_cannot_start_after_a_campaign_has_launched(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'late-ai@example.com',
+            'company' => 'Example Logistics',
+            'website' => 'https://1.1.1.1',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+
+        foreach (['queued', 'sending', 'paused'] as $status) {
+            $campaign = Campaign::create([
+                'user_id' => $employee->id,
+                'sender_identity_id' => $sender->id,
+                'name' => 'Late AI ' . $status,
+                'subject' => 'Hello',
+                'html_content' => '<p>Hello</p>',
+                'status' => $status,
+            ]);
+
+            $this->actingAs($employee, 'sanctum')
+                ->getJson("/api/campaigns/{$campaign->id}/ai-generation")
+                ->assertOk()
+                ->assertJsonPath('campaign_status', $status);
+
+            $this->actingAs($employee, 'sanctum')
+                ->postJson("/api/campaigns/{$campaign->id}/ai-generation", [
+                    'research_depth' => 'standard',
+                    'tone' => 'professional',
+                    'length' => 'short',
+                ])
+                ->assertStatus(422);
+
+            $this->assertFalse((bool) $campaign->fresh()->uses_ai_personalization);
+            $this->assertDatabaseMissing('ai_generation_jobs', [
+                'campaign_id' => $campaign->id,
+            ]);
+        }
+    }
+
+    public function test_manual_suppression_marks_matching_contacts_unsubscribed(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'Casey.Jones@Example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $bounced = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'already-bounced@example.com',
+            'status' => 'bounced',
+            'consent_status' => 'opted_in',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/suppressions', [
+                'email' => 'casey.jones@example.com',
+                'reason' => 'manual',
+            ])
+            ->assertCreated();
+
+        $this->assertSame('unsubscribed', $contact->fresh()->status);
+        $this->assertSame('opted_out', $contact->fresh()->consent_status);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson('/api/suppressions', [
+                'email' => 'already-bounced@example.com',
+                'reason' => 'manual',
+            ])
+            ->assertCreated();
+
+        $this->assertSame('bounced', $bounced->fresh()->status);
+    }
+
+    public function test_send_job_skips_deleted_or_unsubscribed_contacts(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+
+        $deleted = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'deleted-send@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $unsubscribed = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'opted-out-send@example.com',
+            'status' => 'unsubscribed',
+            'consent_status' => 'opted_out',
+        ]);
+
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Skip Ineligible Recipients',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'queued',
+            'total_recipients' => 2,
+        ]);
+
+        $deletedRecipient = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $deleted->id,
+            'email' => 'deleted-send@example.com',
+            'status' => 'queued',
+        ]);
+        $unsubscribedRecipient = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $unsubscribed->id,
+            'email' => 'opted-out-send@example.com',
+            'status' => 'queued',
+        ]);
+
+        $deleted->delete();
+
+        $this->mock(SesService::class, function ($mock) {
+            $mock->shouldReceive('sendEmail')->never();
+        });
+
+        (new SendCampaignEmailJob($campaign->id, $deletedRecipient->id))->handle(
+            app(SesService::class),
+            app(\App\Services\TemplateRenderService::class),
+            app(\App\Services\Tracking\ClickTracker::class)
+        );
+        (new SendCampaignEmailJob($campaign->id, $unsubscribedRecipient->id))->handle(
+            app(SesService::class),
+            app(\App\Services\TemplateRenderService::class),
+            app(\App\Services\Tracking\ClickTracker::class)
+        );
+
+        $this->assertSame('skipped', $deletedRecipient->fresh()->status);
+        $this->assertSame('skipped', $unsubscribedRecipient->fresh()->status);
+        $this->assertSame('completed', $campaign->fresh()->status);
+        $this->assertSame(0, (int) $campaign->fresh()->sent_count);
+    }
 }
