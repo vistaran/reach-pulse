@@ -4,11 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { PendingImageThumbnail } from '@/components/ui/AttachmentPreview';
+import { ContactPicker } from '@/components/ui/ContactPicker';
 import grapesjs, { Editor } from 'grapesjs';
 import 'grapesjs/dist/css/grapes.min.css';
 import newsletterPreset from 'grapesjs-preset-newsletter';
 import { toast } from 'sonner';
-import { Plus, Play, Pause, XCircle, Eye, X, Send, CheckCircle2, MailOpen, MousePointerClick, AlertTriangle, UserMinus, Sparkles, Code2, LayoutTemplate, Paperclip, Trash2, RotateCcw } from 'lucide-react';
+import { Plus, Play, Pause, XCircle, Eye, X, Send, CheckCircle2, MailOpen, MousePointerClick, AlertTriangle, UserMinus, Sparkles, Code2, LayoutTemplate, Paperclip, Trash2, RotateCcw, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
 
 const GRAPES_TEXT_TAGS = [
   'br', 'b', 'i', 'u', 'a', 'ul', 'ol', 'strong', 'em', 'span', 'small', 's', 'sub', 'sup', 'mark',
@@ -22,11 +23,13 @@ const formatRate = (value: number | undefined) => `${Number(value ?? 0).toLocale
 export const CampaignsPage: React.FC = () => {
   const qc = useQueryClient();
   const [showWizard, setShowWizard] = useState(false);
+  const [page, setPage] = useState(1);
   const [selectedCampaignId, setSelectedCampaignId] = useState<number | null>(null);
   const [name, setName] = useState('');
   const [senderId, setSenderId] = useState('');
   const [templateId, setTemplateId] = useState('');
   const [selectedGroupIds, setSelectedGroupIds] = useState<number[]>([]);
+  const [selectedContactIds, setSelectedContactIds] = useState<number[]>([]);
   const [subject, setSubject] = useState('');
   const [htmlContent, setHtmlContent] = useState('<p>Hi {{first_name}},</p><p>We would love to connect with {{company}}.</p>');
   const [editorTab, setEditorTab] = useState<'visual' | 'preview' | 'code'>('visual');
@@ -43,8 +46,8 @@ export const CampaignsPage: React.FC = () => {
   const navigate = useNavigate();
 
   const { data: campaigns, isError: campaignsError, refetch: refetchCampaigns } = useQuery({
-    queryKey: ['campaigns'],
-    queryFn: async () => (await api.get('/campaigns')).data,
+    queryKey: ['campaigns', page],
+    queryFn: async () => (await api.get('/campaigns', { params: { page } })).data,
     refetchInterval: 5000,
   });
 
@@ -93,6 +96,7 @@ export const CampaignsPage: React.FC = () => {
       setSubject('');
       setTemplateId('');
       setSelectedGroupIds([]);
+      setSelectedContactIds([]);
       setPendingFiles([]);
       qc.invalidateQueries({ queryKey: ['campaigns'] });
       if (aiEnabled && id) {
@@ -104,6 +108,8 @@ export const CampaignsPage: React.FC = () => {
             instructions,
           },
         });
+      } else if (id) {
+        navigate(`/campaigns/${id}`);
       }
     },
     onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to create campaign')),
@@ -134,6 +140,15 @@ export const CampaignsPage: React.FC = () => {
       qc.invalidateQueries({ queryKey: ['campaigns'] });
     },
     onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to cancel campaign')),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: number) => api.delete(`/campaigns/${id}`),
+    onSuccess: () => {
+      toast.success('Campaign deleted');
+      qc.invalidateQueries({ queryKey: ['campaigns'] });
+    },
+    onError: (err: any) => toast.error(apiErrorMessage(err, 'Failed to delete campaign')),
   });
 
   const retryFailedMutation = useMutation({
@@ -228,22 +243,38 @@ export const CampaignsPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Campaigns</h1>
-          <p className="text-sm text-slate-500">Create, validate, schedule, and monitor bulk email campaigns</p>
+          <h1 className="text-2xl font-semibold text-slate-900">{showWizard ? 'New Campaign' : 'Campaigns'}</h1>
+          <p className="text-sm text-slate-500">
+            {showWizard
+              ? 'Draft your campaign details, target groups, and email content'
+              : 'Create, validate, schedule, and monitor bulk email campaigns'}
+          </p>
         </div>
-        <button
-          onClick={() => setShowWizard(!showWizard)}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md"
-        >
-          <Plus className="w-4 h-4" />
-          New Campaign
-        </button>
+        {showWizard ? (
+          <button
+            type="button"
+            onClick={() => setShowWizard(false)}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Back to Campaigns
+          </button>
+        ) : (
+          <button
+            onClick={() => setShowWizard(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md"
+          >
+            <Plus className="w-4 h-4" />
+            New Campaign
+          </button>
+        )}
       </div>
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      {!showWizard && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {[
           { label: 'Sent', value: campaigns?.summary?.sent ?? 0, hint: `${campaigns?.summary?.campaigns ?? 0} campaigns`, icon: Send, color: 'text-blue-600' },
           { label: 'Delivered', value: campaigns?.summary?.delivered ?? 0, hint: formatRate(campaigns?.summary?.delivery_rate), icon: CheckCircle2, color: 'text-emerald-600' },
@@ -252,17 +283,20 @@ export const CampaignsPage: React.FC = () => {
         ].map((card) => {
           const Icon = card.icon;
           return (
-            <div key={card.label} className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
+            <div key={card.label} className="bg-white px-4 py-3 rounded-lg border border-slate-200 shadow-sm">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-slate-500">{card.label}</span>
-                <Icon className={`w-4 h-4 ${card.color}`} />
+                <span className="text-xs font-medium text-slate-500">{card.label}</span>
+                <Icon className={`w-3.5 h-3.5 ${card.color}`} />
               </div>
-              <p className="mt-2 text-2xl font-semibold text-slate-900">{Number(card.value).toLocaleString()}</p>
-              <p className="mt-1 text-xs text-slate-500">{card.hint}</p>
+              <div className="mt-1 flex items-baseline gap-2">
+                <p className="text-xl font-semibold text-slate-900">{Number(card.value).toLocaleString()}</p>
+                <p className="text-xs text-slate-500">{card.hint}</p>
+              </div>
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {showWizard && (
         <form
@@ -277,6 +311,7 @@ export const CampaignsPage: React.FC = () => {
               sender_identity_id: Number(senderId),
               email_template_id: templateId ? Number(templateId) : null,
               target_group_ids: selectedGroupIds,
+              target_contact_ids: selectedContactIds,
               subject,
               html_content: finalHtml,
               type: 'outreach',
@@ -303,7 +338,7 @@ export const CampaignsPage: React.FC = () => {
 
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1.5">
-              Target Contact Groups (leave all unchecked to send to all active contacts)
+              Target Contact Groups (leave groups & contacts empty to send to all active contacts)
             </label>
             <div className="flex flex-wrap gap-2">
               {groups?.map((g: any) => {
@@ -325,6 +360,8 @@ export const CampaignsPage: React.FC = () => {
               })}
             </div>
           </div>
+
+          <ContactPicker selectedIds={selectedContactIds} onChange={setSelectedContactIds} />
 
           <input required placeholder="Subject Line *" value={subject} onChange={(e) => setSubject(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-md text-sm" />
 
@@ -491,13 +528,15 @@ export const CampaignsPage: React.FC = () => {
         </form>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      {!showWizard && (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] table-fixed text-sm text-left lg:min-w-0">
             <thead className="bg-slate-50 text-slate-500 border-b border-slate-200">
               <tr>
-                <th className="w-[22%] px-3 py-3 font-medium">Campaign</th>
-                <th className="w-[16%] px-3 py-3 font-medium">Sender</th>
+                <th className="w-[4%] px-3 py-3 font-medium">#</th>
+                <th className="w-[20%] px-3 py-3 font-medium">Campaign</th>
+                <th className="w-[14%] px-3 py-3 font-medium">Sender</th>
                 <th className="w-[7%] px-2 py-3 font-medium">Sent</th>
                 <th className="w-[8%] px-2 py-3 font-medium">Delivered</th>
                 <th className="w-[7%] px-2 py-3 font-medium">Opens</th>
@@ -510,7 +549,7 @@ export const CampaignsPage: React.FC = () => {
             <tbody className="divide-y divide-slate-200">
               {campaignsError ? (
                 <tr>
-                  <td colSpan={9} className="px-6 py-8 text-center text-slate-500">
+                  <td colSpan={10} className="px-6 py-8 text-center text-slate-500">
                     Could not load campaigns.{' '}
                     <button type="button" onClick={() => refetchCampaigns()} className="text-blue-600 hover:underline">
                       Retry
@@ -518,10 +557,13 @@ export const CampaignsPage: React.FC = () => {
                   </td>
                 </tr>
               ) : campaigns?.data?.length > 0 ? (
-                campaigns.data.map((c: any) => (
+                campaigns.data.map((c: any, idx: number) => (
                   <tr key={c.id} className="hover:bg-slate-50">
+                    <td className="px-3 py-3 text-slate-400 tabular-nums">{(campaigns.from ?? 1) + idx}</td>
                     <td className="px-3 py-3 font-medium text-slate-900">
-                      <p className="truncate" title={c.name}>{c.name}</p>
+                      <Link to={`/campaigns/${c.id}`} className="block truncate hover:text-blue-600 hover:underline" title={c.name}>
+                        {c.name}
+                      </Link>
                       {c.pause_reason && (
                         <p className="mt-0.5 truncate text-xs font-normal text-slate-500" title={c.pause_reason}>
                           {c.pause_reason}
@@ -536,9 +578,9 @@ export const CampaignsPage: React.FC = () => {
                     <td className="px-2 py-3 text-slate-600">{(c.hard_bounce_count ?? 0) + (c.soft_bounce_count ?? 0)}</td>
                     <td className="px-2 py-3"><StatusBadge status={c.status} /></td>
                     <td className="space-x-1 whitespace-nowrap px-3 py-3 text-right">
-                      <button onClick={() => setSelectedCampaignId(c.id)} title="View details" className="p-1.5 text-slate-600 hover:bg-slate-100 rounded">
+                      <Link to={`/campaigns/${c.id}`} title="View details & attachments" className="inline-flex p-1.5 text-slate-600 hover:bg-slate-100 rounded">
                         <Eye className="w-4 h-4" />
-                      </button>
+                      </Link>
                       <Link to={`/campaigns/${c.id}/ai`} title="AI drafts" className="inline-flex p-1.5 text-blue-600 hover:bg-blue-50 rounded">
                         <Sparkles className="w-4 h-4" />
                       </Link>
@@ -572,16 +614,63 @@ export const CampaignsPage: React.FC = () => {
                           <XCircle className="w-4 h-4" />
                         </button>
                       )}
+                      {['draft', 'scheduled', 'cancelled'].includes(c.status) && (
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`Delete campaign "${c.name}"?`)) {
+                              deleteMutation.mutate(c.id);
+                            }
+                          }}
+                          disabled={deleteMutation.isPending}
+                          title="Delete"
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded disabled:opacity-50"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))
               ) : (
-                <tr><td colSpan={9} className="px-6 py-8 text-center text-slate-400">No campaigns found.</td></tr>
+                <tr><td colSpan={10} className="px-6 py-8 text-center text-slate-400">No campaigns found.</td></tr>
               )}
             </tbody>
           </table>
         </div>
-      </div>
+        {(campaigns?.total ?? 0) > 0 && (
+          <div className="px-4 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+            <span>
+              Showing {campaigns.from ?? 0}–{campaigns.to ?? 0} of {campaigns.total ?? 0} campaigns
+            </span>
+            {(campaigns?.last_page ?? 1) > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={(campaigns?.current_page ?? 1) <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Prev
+                </button>
+                <span className="px-1 text-slate-500">
+                  Page {campaigns.current_page ?? 1} of {campaigns.last_page ?? 1}
+                </span>
+                <button
+                  type="button"
+                  disabled={(campaigns?.current_page ?? 1) >= (campaigns?.last_page ?? 1)}
+                  onClick={() => setPage((p) => Math.min(campaigns.last_page ?? 1, p + 1))}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 border border-slate-300 rounded hover:bg-slate-50 disabled:opacity-40"
+                >
+                  Next
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        </div>
+      )}
 
       {selectedCampaignId && campaignDetails && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">

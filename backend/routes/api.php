@@ -80,6 +80,12 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::get('/campaigns', [CampaignController::class, 'index']);
         Route::post('/campaigns', [CampaignController::class, 'store']);
         Route::get('/campaigns/{campaign}', [CampaignController::class, 'show']);
+        Route::put('/campaigns/{campaign}', [CampaignController::class, 'update']);
+        Route::delete('/campaigns/{campaign}', [CampaignController::class, 'destroy']);
+        Route::get('/campaigns/{campaign}/contacts', [CampaignController::class, 'contacts']);
+        Route::post('/campaigns/{campaign}/contacts/{contact}/toggle-exclude', [CampaignController::class, 'toggleExcludeContact']);
+        Route::put('/campaigns/{campaign}/contacts/{contact}/override', [CampaignController::class, 'saveContactOverride']);
+        Route::delete('/campaigns/{campaign}/contacts/{contact}/override', [CampaignController::class, 'deleteContactOverride']);
         Route::post('/campaigns/{campaign}/validate', [CampaignController::class, 'validateLaunch']);
         Route::post('/campaigns/{campaign}/launch', [CampaignController::class, 'launch']);
         Route::post('/campaigns/{campaign}/pause', [CampaignController::class, 'pause']);
@@ -87,6 +93,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::post('/campaigns/{campaign}/retry-failed', [CampaignController::class, 'retryFailed']);
         Route::get('/campaigns/{campaign}/analytics', [CampaignController::class, 'analytics']);
         Route::post('/campaigns/{campaign}/attachments', [CampaignAttachmentController::class, 'storeForCampaign']);
+        Route::post('/campaigns/{campaign}/contacts/{contact}/attachments', [CampaignAttachmentController::class, 'storeForContact']);
         Route::get('/campaigns/{campaign}/ai-generation', [AiGenerationController::class, 'show']);
         Route::post('/campaigns/{campaign}/ai-generation', [AiGenerationController::class, 'store'])->middleware('throttle:10,1');
         Route::post('/campaigns/{campaign}/ai-generation/retry-failed', [AiGenerationController::class, 'retryFailed'])->middleware('throttle:20,1');

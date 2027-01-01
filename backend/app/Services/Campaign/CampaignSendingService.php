@@ -4,6 +4,7 @@ namespace App\Services\Campaign;
 
 use App\Jobs\SendCampaignEmailJob;
 use App\Models\Campaign;
+use App\Models\CampaignContactOverride;
 use App\Models\CampaignEmailDraft;
 use App\Models\CampaignRecipient;
 use App\Models\Contact;
@@ -76,7 +77,7 @@ class CampaignSendingService
     /**
      * Resolve eligible contacts excluding suppressed, unsubscribed, bounced, or complained contacts.
      */
-    public function resolveEligibleContactsQuery(Campaign $campaign)
+    public function resolveEligibleContactsQuery(Campaign $campaign, bool $applyExcludedContacts = true)
     {
         $campaign->loadMissing('user.role');
         if (!$campaign->user) {
@@ -98,14 +99,26 @@ class CampaignSendingService
         }
 
         $groupIds = $this->accessibleGroupIds($campaign->target_group_ids ?? [], $ownerIds);
-        if (!empty($campaign->target_group_ids)) {
-            if ($groupIds === []) {
-                $query->whereRaw('0 = 1');
-            } else {
-                $query->whereHas('groups', function ($q) use ($groupIds) {
-                    $q->whereIn('contact_groups.id', $groupIds);
-                });
-            }
+        $contactIds = array_values(array_filter(array_map('intval', $campaign->target_contact_ids ?? [])));
+        $hasGroups = !empty($campaign->target_group_ids);
+        $hasContacts = $contactIds !== [];
+
+        if ($hasGroups || $hasContacts) {
+            $query->where(function ($targetQuery) use ($hasGroups, $groupIds, $hasContacts, $contactIds) {
+                if ($hasGroups) {
+                    if ($groupIds === []) {
+                        $targetQuery->whereRaw('0 = 1');
+                    } else {
+                        $targetQuery->whereHas('groups', function ($q) use ($groupIds) {
+                            $q->whereIn('contact_groups.id', $groupIds);
+                        });
+                    }
+                }
+                if ($hasContacts) {
+                    $method = $hasGroups ? 'orWhereIn' : 'whereIn';
+                    $targetQuery->{$method}('id', $contactIds);
+                }
+            });
         }
 
         $this->applySegmentFilters($query, $campaign->target_segment_ids ?? [], $ownerIds);
@@ -115,6 +128,13 @@ class CampaignSendingService
             $query->whereDoesntHave('groups', function ($q) use ($excludeGroupIds) {
                 $q->whereIn('contact_groups.id', $excludeGroupIds);
             });
+        }
+
+        if ($applyExcludedContacts) {
+            $excludedContactIds = array_values(array_filter(array_map('intval', $campaign->excluded_contact_ids ?? [])));
+            if ($excludedContactIds !== []) {
+                $query->whereNotIn('id', $excludedContactIds);
+            }
         }
 
         return $query;
@@ -143,14 +163,21 @@ class CampaignSendingService
             $campaign->syncOriginal();
 
             $contacts = $this->resolveEligibleContactsQuery($campaign)->get();
+            $overrides = CampaignContactOverride::query()
+                ->where('campaign_id', $campaign->id)
+                ->get()
+                ->keyBy('contact_id');
 
             $recipientsData = [];
             $now = now();
             foreach ($contacts as $contact) {
+                $override = $overrides->get($contact->id);
                 $recipientsData[] = [
                     'campaign_id' => $campaign->id,
                     'contact_id' => $contact->id,
                     'email' => strtolower(trim($contact->email)),
+                    'subject_override' => $override?->subject ?: null,
+                    'html_override' => $override?->html_content ?: null,
                     'tracking_token' => Str::random(48),
                     'status' => 'queued',
                     'created_at' => $now,

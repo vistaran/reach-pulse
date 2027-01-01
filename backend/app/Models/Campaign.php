@@ -26,8 +26,10 @@ class Campaign extends Model
         'html_content',
         'plain_text_content',
         'target_group_ids',
+        'target_contact_ids',
         'target_segment_ids',
         'exclude_group_ids',
+        'excluded_contact_ids',
         'status',
         'pause_reason',
         'batch_size',
@@ -57,8 +59,10 @@ class Campaign extends Model
     {
         return [
             'target_group_ids' => 'array',
+            'target_contact_ids' => 'array',
             'target_segment_ids' => 'array',
             'exclude_group_ids' => 'array',
+            'excluded_contact_ids' => 'array',
             'scheduled_at' => 'datetime',
             'started_at' => 'datetime',
             'completed_at' => 'datetime',
@@ -112,6 +116,13 @@ class Campaign extends Model
 
     public function attachments(): HasMany
     {
-        return $this->hasMany(CampaignAttachment::class)->whereNull('campaign_email_draft_id');
+        return $this->hasMany(CampaignAttachment::class)
+            ->whereNull('campaign_email_draft_id')
+            ->whereNull('contact_id');
+    }
+
+    public function contactOverrides(): HasMany
+    {
+        return $this->hasMany(CampaignContactOverride::class);
     }
 }
