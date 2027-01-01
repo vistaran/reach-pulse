@@ -109,9 +109,15 @@ class SendCampaignEmailJob implements ShouldQueue
         $attachments = CampaignAttachment::query()
             ->where('campaign_id', $campaign->id)
             ->where(function ($q) use ($recipient) {
-                $q->whereNull('campaign_email_draft_id');
+                $q->where(function ($shared) {
+                    $shared->whereNull('campaign_email_draft_id')
+                        ->whereNull('contact_id');
+                });
                 if ($recipient->ai_draft_id) {
                     $q->orWhere('campaign_email_draft_id', $recipient->ai_draft_id);
+                }
+                if ($recipient->contact_id) {
+                    $q->orWhere('contact_id', $recipient->contact_id);
                 }
             })
             ->orderBy('id')

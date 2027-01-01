@@ -7,6 +7,7 @@ import { AppLayout } from '@/components/layout/AppLayout';
 import { LoginPage } from '@/pages/LoginPage';
 import { DashboardPage } from '@/pages/DashboardPage';
 import { CampaignsPage } from '@/pages/CampaignsPage';
+import { CampaignDetailPage } from '@/pages/CampaignDetailPage';
 import { ContactsPage } from '@/pages/ContactsPage';
 import { GroupsPage } from '@/pages/GroupsPage';
 import { TemplatesPage } from '@/pages/TemplatesPage';
@@ -54,6 +55,7 @@ export function App() {
             >
               <Route index element={<DashboardPage />} />
               <Route path="campaigns" element={<CampaignsPage />} />
+              <Route path="campaigns/:id" element={<CampaignDetailPage />} />
               <Route path="campaigns/:id/ai" element={<CampaignAiPage />} />
               <Route path="contacts" element={<ContactsPage />} />
               <Route path="groups" element={<GroupsPage />} />

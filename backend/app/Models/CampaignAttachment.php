@@ -10,6 +10,7 @@ class CampaignAttachment extends Model
     protected $fillable = [
         'campaign_id',
         'campaign_email_draft_id',
+        'contact_id',
         'uploaded_by',
         'disk',
         'path',
@@ -33,5 +34,10 @@ class CampaignAttachment extends Model
     public function draft(): BelongsTo
     {
         return $this->belongsTo(CampaignEmailDraft::class, 'campaign_email_draft_id');
+    }
+
+    public function contact(): BelongsTo
+    {
+        return $this->belongsTo(Contact::class);
     }
 }

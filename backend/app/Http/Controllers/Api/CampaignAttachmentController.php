@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Campaign;
 use App\Models\CampaignAttachment;
 use App\Models\CampaignEmailDraft;
+use App\Models\Contact;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -30,6 +31,7 @@ class CampaignAttachmentController extends Controller
         $existingBytes = (int) CampaignAttachment::query()
             ->where('campaign_id', $campaign->id)
             ->whereNull('campaign_email_draft_id')
+            ->whereNull('contact_id')
             ->sum('size_bytes');
 
         if ($existingBytes + $file->getSize() > self::MAX_TOTAL_BYTES) {
@@ -41,6 +43,53 @@ class CampaignAttachmentController extends Controller
         $attachment = CampaignAttachment::create([
             'campaign_id' => $campaign->id,
             'campaign_email_draft_id' => null,
+            'contact_id' => null,
+            'uploaded_by' => $request->user()->id,
+            'disk' => 'local',
+            'path' => $path,
+            'original_name' => $file->getClientOriginalName(),
+            'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+            'size_bytes' => $file->getSize(),
+        ]);
+
+        return response()->json(['data' => $attachment], 201);
+    }
+
+    public function storeForContact(Request $request, Campaign $campaign, Contact $contact): JsonResponse
+    {
+        $this->authorizeCampaign($request, $campaign);
+
+        $ownerIds = $request->user()->accessibleOwnerIds();
+        if ($ownerIds !== null && !in_array((int) $contact->owner_id, $ownerIds, true)) {
+            abort(403, 'Forbidden. You do not have access to this contact.');
+        }
+
+        if (in_array($campaign->status, ['sending', 'completed', 'cancelled'], true)) {
+            return response()->json(['message' => 'Attachments cannot be modified for this campaign status.'], 422);
+        }
+
+        $file = $this->validateUpload($request);
+
+        $existingBytes = (int) CampaignAttachment::query()
+            ->where('campaign_id', $campaign->id)
+            ->where(function ($q) use ($contact) {
+                $q->where(function ($shared) {
+                    $shared->whereNull('campaign_email_draft_id')
+                        ->whereNull('contact_id');
+                })->orWhere('contact_id', $contact->id);
+            })
+            ->sum('size_bytes');
+
+        if ($existingBytes + $file->getSize() > self::MAX_TOTAL_BYTES) {
+            return response()->json(['message' => 'Total attachment size for this contact cannot exceed 20 MB.'], 422);
+        }
+
+        $path = Storage::disk('local')->putFile("campaign-attachments/{$campaign->id}/contacts/{$contact->id}", $file);
+
+        $attachment = CampaignAttachment::create([
+            'campaign_id' => $campaign->id,
+            'campaign_email_draft_id' => null,
+            'contact_id' => $contact->id,
             'uploaded_by' => $request->user()->id,
             'disk' => 'local',
             'path' => $path,
@@ -70,8 +119,13 @@ class CampaignAttachmentController extends Controller
         $existingBytes = (int) CampaignAttachment::query()
             ->where('campaign_id', $draft->campaign_id)
             ->where(function ($q) use ($draft) {
-                $q->whereNull('campaign_email_draft_id')
-                    ->orWhere('campaign_email_draft_id', $draft->id);
+                $q->where(function ($shared) {
+                    $shared->whereNull('campaign_email_draft_id')
+                        ->whereNull('contact_id');
+                })->orWhere('campaign_email_draft_id', $draft->id);
+                if ($draft->contact_id) {
+                    $q->orWhere('contact_id', $draft->contact_id);
+                }
             })
             ->sum('size_bytes');
 

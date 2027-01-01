@@ -5,7 +5,7 @@ import api, { apiErrorMessage } from '@/services/api';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { StoredAttachmentThumbnail } from '@/components/ui/AttachmentPreview';
 import { toast } from 'sonner';
-import { Paperclip, Trash2 } from 'lucide-react';
+import { ArrowLeft, Paperclip, Trash2 } from 'lucide-react';
 
 type AiLocationState = {
   researchDepth?: string;
@@ -172,10 +172,16 @@ export const CampaignAiPage: React.FC = () => {
     <div className="space-y-5">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <Link to="/campaigns" className="text-xs text-blue-600">Back to campaigns</Link>
           <h1 className="text-2xl font-semibold text-slate-900">AI email drafts</h1>
           <p className="text-sm text-slate-500">Research and writing run in the background. You approve every email before it enters the SES queue.</p>
         </div>
+        <Link
+          to="/campaigns"
+          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-md shrink-0"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          Back to Campaigns
+        </Link>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -372,7 +378,7 @@ export const CampaignAiPage: React.FC = () => {
                     </label>
                   )}
                 </div>
-                {((selected.campaign?.attachments?.length || 0) > 0 || (selected.attachments?.length || 0) > 0) ? (
+                {((selected.campaign?.attachments?.length || 0) > 0 || (selected.attachments?.length || 0) > 0 || (selected.contact_attachments?.length || 0) > 0) ? (
                   <ul className="space-y-1.5 text-xs">
                     {(selected.campaign?.attachments || []).map((att: any) => (
                       <li key={`c-${att.id}`} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-50 text-slate-700">
@@ -382,6 +388,26 @@ export const CampaignAiPage: React.FC = () => {
                             {att.original_name} <span className="text-slate-400">({(att.size_bytes / 1024).toFixed(1)} KB · Campaign)</span>
                           </span>
                         </div>
+                      </li>
+                    ))}
+                    {(selected.contact_attachments || []).map((att: any) => (
+                      <li key={`ct-${att.id}`} className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-emerald-50/60 text-slate-700">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <StoredAttachmentThumbnail attachmentId={att.id} name={att.original_name} mimeType={att.mime_type} />
+                          <span className="truncate">
+                            {att.original_name} <span className="text-slate-400">({(att.size_bytes / 1024).toFixed(1)} KB · Contact)</span>
+                          </span>
+                        </div>
+                        {!['queued', 'sent'].includes(selected.status) && (
+                          <button
+                            type="button"
+                            onClick={() => removeAttachment.mutate(att.id)}
+                            className="text-slate-400 hover:text-red-600 p-0.5 shrink-0"
+                            title="Remove attachment"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </li>
                     ))}
                     {(selected.attachments || []).map((att: any) => (

@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\GeneratePersonalisedEmailJob;
 use App\Jobs\ResearchCompanyJob;
 use App\Models\Campaign;
+use App\Models\CampaignAttachment;
 use App\Models\CampaignEmailDraft;
 use App\Models\CompanyResearch;
 use App\Services\Campaign\ApprovedDraftDispatchService;
@@ -35,22 +36,54 @@ class CampaignEmailDraftController extends Controller
             $query->where('status', $status);
         }
 
-        return response()->json($query->orderBy('id')->paginate(min(20, (int) $request->query('per_page', 10))));
+        $page = $query->orderBy('id')->paginate(min(20, (int) $request->query('per_page', 10)));
+        $items = collect($page->items());
+        $contactIds = $items->pluck('contact_id')->filter()->unique()->values()->all();
+
+        $contactAttachments = $contactIds === []
+            ? collect()
+            : CampaignAttachment::query()
+                ->where('campaign_id', $campaign->id)
+                ->whereNull('campaign_email_draft_id')
+                ->whereIn('contact_id', $contactIds)
+                ->orderBy('id')
+                ->get(['id', 'campaign_id', 'contact_id', 'original_name', 'mime_type', 'size_bytes'])
+                ->groupBy('contact_id');
+
+        $items->each(function ($draft) use ($contactAttachments) {
+            $draft->setAttribute(
+                'contact_attachments',
+                ($contactAttachments->get($draft->contact_id) ?? collect())->values()
+            );
+        });
+
+        return response()->json($page);
     }
 
     public function show(Request $request, CampaignEmailDraft $draft): JsonResponse
     {
         $this->authorizeDraft($request, $draft);
 
+        $draft->load([
+            'contact',
+            'companyResearch',
+            'recipient',
+            'approver:id,name',
+            'attachments:id,campaign_id,campaign_email_draft_id,original_name,mime_type,size_bytes',
+            'campaign.attachments:id,campaign_id,original_name,mime_type,size_bytes',
+        ]);
+
+        $contactAttachments = CampaignAttachment::query()
+            ->where('campaign_id', $draft->campaign_id)
+            ->whereNull('campaign_email_draft_id')
+            ->where('contact_id', $draft->contact_id)
+            ->orderBy('id')
+            ->get(['id', 'campaign_id', 'contact_id', 'original_name', 'mime_type', 'size_bytes']);
+
+        $draft->setAttribute('contact_attachments', $contactAttachments);
+
         return response()->json([
-            'data' => $draft->load([
-                'contact',
-                'companyResearch',
-                'recipient',
-                'approver:id,name',
-                'attachments:id,campaign_id,campaign_email_draft_id,original_name,mime_type,size_bytes',
-                'campaign.attachments:id,campaign_id,original_name,mime_type,size_bytes',
-            ]),
+            'data' => $draft,
         ]);
     }
 
@@ -66,8 +99,8 @@ class CampaignEmailDraftController extends Controller
             'email_body' => ['required', 'string', 'max:50000'],
         ]);
 
-        $body = $sanitizer->sanitize($validated['email_body']);
-        if ($body === '') {
+        $body = $sanitizer->sanitizeEmailTemplate($validated['email_body']);
+        if (trim(strip_tags($body)) === '') {
             return response()->json(['message' => 'The email body is empty after safety checks.'], 422);
         }
 
