@@ -163,8 +163,13 @@ class CampaignAttachmentController extends Controller
             return response()->json(['message' => 'Attachment file not found.'], 404);
         }
 
-        return $disk->response($attachment->path, $attachment->original_name, [
+        $content = $disk->get($attachment->path);
+        $filename = addcslashes($attachment->original_name, '"\\');
+
+        return response($content, 200, [
             'Content-Type' => $attachment->mime_type,
+            'Content-Disposition' => "inline; filename=\"{$filename}\"",
+            'Content-Length' => (string) strlen($content),
         ]);
     }
 
