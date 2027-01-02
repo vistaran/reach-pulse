@@ -625,6 +625,9 @@ class CampaignController extends Controller
         }
 
         $campaign->update(['status' => 'cancelled']);
+        $campaign->recipients()
+            ->whereIn('status', ['queued', 'pending'])
+            ->update(['status' => 'skipped']);
         $campaign->aiGenerationJobs()
             ->whereIn('status', ['queued', 'running'])
             ->update([

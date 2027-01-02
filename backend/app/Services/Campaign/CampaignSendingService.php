@@ -50,7 +50,7 @@ class CampaignSendingService
                 ->count();
             $recipientCount += CampaignRecipient::query()
                 ->where('campaign_id', $campaign->id)
-                ->where('status', 'queued')
+                ->whereIn('status', ['queued', 'pending'])
                 ->count();
             if ($recipientCount === 0) {
                 $errors[] = 'No approved AI drafts are waiting to send.';

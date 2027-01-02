@@ -68,7 +68,7 @@ class ApprovedDraftDispatchService
                 ]
             );
 
-            if (in_array($recipient->status, ['queued', 'sent', 'delivered', 'complained', 'bounced'], true)) {
+            if (!$recipient->wasRecentlyCreated && in_array($recipient->status, ['pending', 'queued', 'sent', 'delivered', 'complained', 'bounced'], true)) {
                 throw ValidationException::withMessages(['draft' => ['This contact already has a send in progress or completed for this campaign.']]);
             }
 
