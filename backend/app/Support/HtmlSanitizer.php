@@ -74,10 +74,13 @@ class HtmlSanitizer
         $html = preg_replace_callback('/<a\b([^>]*)>/i', function (array $matches) {
             $attrs = $matches[1];
             if (preg_match('/href\s*=\s*("|\')(.*?)\1/i', $attrs, $href)) {
-                $url = trim(html_entity_decode($href[2], ENT_QUOTES, 'UTF-8'));
+                $url = $this->decodeMergeTokenUrl(trim(html_entity_decode($href[2], ENT_QUOTES, 'UTF-8')));
                 $isSafeUrl = preg_match('/^(https?:\/\/|mailto:|#|\{\{)/i', $url) === 1;
                 if (!$isSafeUrl) {
                     $attrs = preg_replace('/\shref\s*=\s*("|\')(.*?)\1/i', '', $attrs) ?? $attrs;
+                } else {
+                    $safe = htmlspecialchars($url, ENT_QUOTES, 'UTF-8');
+                    $attrs = preg_replace('/href\s*=\s*("|\')(.*?)\1/i', 'href="' . $safe . '"', $attrs, 1) ?? $attrs;
                 }
             }
 
@@ -85,6 +88,21 @@ class HtmlSanitizer
         }, $html) ?? $html;
 
         return trim($html);
+    }
+
+    /**
+     * DOM exporters often percent-encode merge tokens in hrefs.
+     * Restore those tokens so unsubscribe and personalization links survive sanitizing.
+     */
+    private function decodeMergeTokenUrl(string $url): string
+    {
+        if (!preg_match('/%7B|%7D/i', $url)) {
+            return $url;
+        }
+
+        $decoded = rawurldecode($url);
+
+        return preg_match('/\{\{\s*[a-zA-Z0-9_]+/', $decoded) ? $decoded : $url;
     }
 
     public function sanitizeCss(string $css): string

@@ -1071,4 +1071,109 @@ class DailyImprovementsTest extends TestCase
         ]);
         $this->assertSame(1, (int) $campaign->fresh()->total_recipients);
     }
+
+    public function test_overlapping_send_jobs_do_not_deliver_the_same_recipient_twice(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'overlap-send@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Overlap Send Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'queued',
+        ]);
+        $recipient = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'email' => 'overlap-send@example.com',
+            'status' => 'queued',
+        ]);
+
+        $sends = 0;
+        $overlapping = false;
+        $this->mock(SesService::class, function ($mock) use ($campaign, $recipient, &$sends, &$overlapping) {
+            $mock->shouldReceive('sendEmail')->andReturnUsing(function () use ($campaign, $recipient, &$sends, &$overlapping) {
+                $sends++;
+                if (!$overlapping) {
+                    $overlapping = true;
+                    (new SendCampaignEmailJob($campaign->id, $recipient->id))->handle(
+                        app(SesService::class),
+                        app(\App\Services\TemplateRenderService::class),
+                        app(\App\Services\Tracking\ClickTracker::class)
+                    );
+                    $overlapping = false;
+                }
+
+                return ['success' => true, 'message_id' => 'mock-overlap-'.$sends, 'mock' => true];
+            });
+        });
+
+        (new SendCampaignEmailJob($campaign->id, $recipient->id))->handle(
+            app(SesService::class),
+            app(\App\Services\TemplateRenderService::class),
+            app(\App\Services\Tracking\ClickTracker::class)
+        );
+
+        $this->assertSame(1, $sends);
+        $this->assertSame('sent', $recipient->fresh()->status);
+        $this->assertSame(1, (int) $campaign->fresh()->sent_count);
+    }
+
+    public function test_cancelling_a_campaign_skips_remaining_queued_recipients(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $employee = User::where('email', 'employee@vistaran.com')->first();
+        $sender = SenderIdentity::where('email', 'outreach@vistaran.com')->first();
+        $contact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'cancel-queued@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $campaign = Campaign::create([
+            'user_id' => $employee->id,
+            'sender_identity_id' => $sender->id,
+            'name' => 'Cancel Queued Campaign',
+            'subject' => 'Hello',
+            'html_content' => '<p>Hello</p>',
+            'status' => 'sending',
+        ]);
+        $queued = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $contact->id,
+            'email' => 'cancel-queued@example.com',
+            'status' => 'queued',
+        ]);
+        $sentContact = Contact::create([
+            'owner_id' => $employee->id,
+            'email' => 'cancel-sent@example.com',
+            'status' => 'active',
+            'consent_status' => 'opted_in',
+        ]);
+        $sent = CampaignRecipient::create([
+            'campaign_id' => $campaign->id,
+            'contact_id' => $sentContact->id,
+            'email' => 'cancel-sent@example.com',
+            'status' => 'sent',
+        ]);
+
+        $this->actingAs($employee, 'sanctum')
+            ->postJson("/api/campaigns/{$campaign->id}/cancel")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'cancelled');
+
+        $this->assertSame('skipped', $queued->fresh()->status);
+        $this->assertSame('sent', $sent->fresh()->status);
+    }
 }

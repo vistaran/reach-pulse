@@ -45,8 +45,15 @@ class SendCampaignEmailJob implements ShouldQueue
             return;
         }
 
-        if ($recipient->status !== 'queued') {
-            return; // Idempotency: already processed
+        if (!$this->claimQueuedRecipient($recipient)) {
+            return; // Idempotency: already processed or claimed by another worker
+        }
+
+        $campaign->refresh();
+        if (in_array($campaign->status, ['paused', 'cancelled', 'failed', 'completed'], true)) {
+            $this->restoreQueuedClaim($recipient);
+
+            return;
         }
 
         if (Suppression::isSuppressed($recipient->email)) {
@@ -95,6 +102,7 @@ class SendCampaignEmailJob implements ShouldQueue
         }
 
         if (!$this->reserveDailySendSlot($sender)) {
+            $this->restoreQueuedClaim($recipient);
             Campaign::query()
                 ->whereKey($campaign->id)
                 ->whereIn('status', ['queued', 'sending'])
@@ -124,20 +132,25 @@ class SendCampaignEmailJob implements ShouldQueue
             ->get()
             ->all();
 
-        $result = $sesService->sendEmail(
-            account: $sesAccount,
-            fromEmail: $sender->email,
-            fromName: $sender->display_name,
-            toEmail: $recipient->email,
-            subject: $subject,
-            htmlBody: $html,
-            textBody: $text,
-            replyTo: $campaign->reply_to_email ?: $sender->reply_to_email,
-            unsubscribeUrl: $unsubscribeUrl,
-            tags: ['campaign_id' => $campaign->id, 'recipient_id' => $recipient->id],
-            attachments: $attachments,
-            cc: $campaign->cc_emails ?? []
-        );
+        try {
+            $result = $sesService->sendEmail(
+                account: $sesAccount,
+                fromEmail: $sender->email,
+                fromName: $sender->display_name,
+                toEmail: $recipient->email,
+                subject: $subject,
+                htmlBody: $html,
+                textBody: $text,
+                replyTo: $campaign->reply_to_email ?: $sender->reply_to_email,
+                unsubscribeUrl: $unsubscribeUrl,
+                tags: ['campaign_id' => $campaign->id, 'recipient_id' => $recipient->id],
+                attachments: $attachments,
+                cc: $campaign->cc_emails ?? []
+            );
+        } catch (\Throwable $exception) {
+            $this->restoreQueuedClaim($recipient);
+            throw $exception;
+        }
 
         if ($result['success']) {
             $campaign->increment('attempted_count');
@@ -162,6 +175,7 @@ class SendCampaignEmailJob implements ShouldQueue
             $this->releaseDailySendSlot($sender);
 
             if (!empty($result['is_transient']) && $this->attempts() < $this->tries) {
+                $this->restoreQueuedClaim($recipient);
                 $this->release($this->backoff[$this->attempts() - 1] ?? 60);
                 return;
             }
@@ -178,6 +192,14 @@ class SendCampaignEmailJob implements ShouldQueue
         $this->maybeCompleteCampaign($campaign);
     }
 
+    public function failed(?\Throwable $exception): void
+    {
+        CampaignRecipient::query()
+            ->whereKey($this->recipientId)
+            ->where('status', 'pending')
+            ->update(['status' => 'queued']);
+    }
+
     /**
      * Mark the campaign completed once nothing is left queued.
      * Skipped or failed recipients must still reach this check, including
@@ -192,7 +214,7 @@ class SendCampaignEmailJob implements ShouldQueue
             }
 
             $remaining = CampaignRecipient::where('campaign_id', $locked->id)
-                ->where('status', 'queued')
+                ->whereIn('status', ['queued', 'pending'])
                 ->exists();
 
             if (!$remaining) {
@@ -230,6 +252,32 @@ class SendCampaignEmailJob implements ShouldQueue
 
             return true;
         });
+    }
+
+    private function claimQueuedRecipient(CampaignRecipient $recipient): bool
+    {
+        $claimed = CampaignRecipient::query()
+            ->whereKey($recipient->id)
+            ->where('status', 'queued')
+            ->update(['status' => 'pending']);
+
+        if ($claimed !== 1) {
+            return false;
+        }
+
+        $recipient->status = 'pending';
+
+        return true;
+    }
+
+    private function restoreQueuedClaim(CampaignRecipient $recipient): void
+    {
+        CampaignRecipient::query()
+            ->whereKey($recipient->id)
+            ->where('status', 'pending')
+            ->update(['status' => 'queued']);
+
+        $recipient->status = 'queued';
     }
 
     private function markDraft(CampaignRecipient $recipient, string $status): void
