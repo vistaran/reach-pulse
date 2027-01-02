@@ -32,13 +32,14 @@ class AiGenerationController extends Controller
             'data' => $job,
             'progress' => $job ? $this->progressPayload($job) : null,
             'eligibility' => $this->eligibility($campaign, $campaigns),
+            'campaign_status' => $campaign->status,
         ]);
     }
 
     public function store(Request $request, Campaign $campaign, AiConfig $config, CampaignSendingService $campaigns): JsonResponse
     {
         $this->authorizeCampaign($request, $campaign);
-        if (in_array($campaign->status, ['cancelled', 'completed', 'failed'], true)) {
+        if (in_array($campaign->status, ['cancelled', 'completed', 'failed', 'queued', 'sending', 'paused'], true)) {
             return response()->json(['message' => 'This campaign can no longer start AI generation.'], 422);
         }
 

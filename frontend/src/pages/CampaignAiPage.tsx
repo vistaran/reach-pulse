@@ -165,6 +165,7 @@ export const CampaignAiPage: React.FC = () => {
   const progress = generation?.progress;
   const eligibility = generation?.eligibility;
   const running = generation?.data?.status === 'queued' || generation?.data?.status === 'running';
+  const canStartGeneration = !!generation && !generation.data && ['draft', 'scheduled'].includes(generation.campaign_status);
   const research = selected?.company_research;
   const original = (selected?.versions || []).find((version: any) => version.source === 'ai');
 
@@ -198,7 +199,7 @@ export const CampaignAiPage: React.FC = () => {
         ))}
       </div>
 
-      {!generation?.data && (
+      {canStartGeneration && (
         <form
           onSubmit={(event) => {
             event.preventDefault();

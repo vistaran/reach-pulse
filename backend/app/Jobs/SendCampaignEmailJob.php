@@ -7,7 +7,6 @@ use App\Models\CampaignAttachment;
 use App\Models\CampaignEmailDraft;
 use App\Models\CampaignEvent;
 use App\Models\CampaignRecipient;
-use App\Models\Contact;
 use App\Models\SenderIdentity;
 use App\Models\Suppression;
 use App\Services\Ses\SesService;
@@ -49,7 +48,13 @@ class SendCampaignEmailJob implements ShouldQueue
             return; // Idempotency: already processed
         }
 
-        if (Suppression::isSuppressed($recipient->email)) {
+        $contact = $recipient->contact;
+        if (
+            Suppression::isSuppressed($recipient->email)
+            || !$contact
+            || $contact->status !== 'active'
+            || $contact->consent_status !== 'opted_in'
+        ) {
             $recipient->update(['status' => 'skipped']);
             $this->markDraft($recipient, 'skipped');
             $this->maybeCompleteCampaign($campaign);
@@ -72,7 +77,7 @@ class SendCampaignEmailJob implements ShouldQueue
             return;
         }
         $sesAccount = $sender->awsSesAccount;
-        $contact = $recipient->contact ?? new Contact(['email' => $recipient->email]);
+        $contact = $recipient->contact;
 
         $appUrl = rtrim((string) config('app.url'), '/');
         $unsubscribeUrl = "{$appUrl}/api/public/unsubscribe/{$recipient->tracking_token}";
